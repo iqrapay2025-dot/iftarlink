@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { LayoutDashboard, CalendarRange, CalendarDays, HandCoins, Repeat, Users, Truck, Settings, Menu as MenuIcon, X, ChevronsUpDown, LogOut, ExternalLink, Bell, ShieldCheck } from 'lucide-react'
 import { Link, match, navigate } from '../lib/router'
 import { syncApi } from '../lib/api'
+import { sbSignOut } from '../lib/supabase'
 import { Avatar, Badge, cn, Logo, Menu, useExit } from './ui'
 import { useStore } from '../lib/store'
 
@@ -89,7 +90,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
       { label: 'Organisation settings', onClick: () => navigate('/app/settings') },
       { label: 'View public site', onClick: () => navigate('/') },
       'sep',
-      { label: 'Sign out', onClick: () => { void syncApi('/api/auth/signout', 'POST'); navigate('/signin') } },
+      { label: 'Sign out', onClick: () => { void sbSignOut(); void syncApi('/api/auth/signout', 'POST'); navigate('/signin') } },
     ]} trigger={<span className="flex items-center gap-2"><Avatar name="Fatima Bello" size={34} /></span>} />
   )
   const notifMenu = (mobile = false) => (

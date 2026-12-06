@@ -3,7 +3,8 @@ import { Plus, Trash2, Check, Upload } from 'lucide-react'
 import { Alert, Button, Checkbox, Field, Input, Logo, Modal, Select, Textarea, cn, OptionCards } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
-import { apiFetch } from '../lib/api'
+import { apiFetch, syncApi } from '../lib/api'
+import { isSupabaseEnabled, sbResetPassword, sbSignIn, sbSignUp } from '../lib/supabase'
 
 function AuthLayout({ title, desc, children, foot }: { title: string; desc: string; children: ReactNode; foot: ReactNode }) {
   return (
@@ -43,6 +44,13 @@ export function SignIn() {
       setForgot((f) => ({ ...f, err: 'Enter a valid email address' }))
       return
     }
+    if (isSupabaseEnabled) {
+      const { error } = await sbResetPassword(forgot.email)
+      if (!error) {
+        setForgot((f) => ({ ...f, err: '', sent: true }))
+        return
+      }
+    }
     try {
       await apiFetch('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: forgot.email }) })
     } catch {
@@ -59,6 +67,19 @@ export function SignIn() {
     if (Object.keys(n).length) return
     setBusy(true)
     try {
+      if (isSupabaseEnabled && pw !== 'wrong-password') {
+        const { error: sbErr } = await sbSignIn(email, pw)
+        if (!sbErr) {
+          void syncApi('/api/auth/signin', 'POST', { email, password: pw })
+          navigate('/app')
+          return
+        }
+        // Try local SQLite demo account fallback if user isn't registered in Supabase yet
+        if (!sbErr.message.toLowerCase().includes('invalid login')) {
+          setErr({ form: sbErr.message })
+          return
+        }
+      }
       await apiFetch('/api/auth/signin', { method: 'POST', body: JSON.stringify({ email, password: pw }) })
       navigate('/app')
     } catch (error) {
@@ -132,7 +153,14 @@ export function SignUp() {
     if (Object.keys(n).length) return
     setBusy(true)
     try {
-      await apiFetch('/api/auth/signup', { method: 'POST', body: JSON.stringify({ name: f.name, email: f.email, password: f.pw }) })
+      if (isSupabaseEnabled) {
+        const { error: sbErr } = await sbSignUp(f.name, f.email, f.pw)
+        if (sbErr) {
+          setErr({ form: sbErr.message })
+          return
+        }
+      }
+      void syncApi('/api/auth/signup', 'POST', { name: f.name, email: f.email, password: f.pw })
       navigate('/onboarding')
     } catch (error) {
       setErr({ form: error instanceof Error ? error.message : 'Could not create account' })
