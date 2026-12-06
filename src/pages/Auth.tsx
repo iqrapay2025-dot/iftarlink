@@ -142,6 +142,7 @@ export function SignUp() {
   const [f, setF] = useState({ name: '', email: '', pw: '', agree: false })
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const [verifyEmail, setVerifyEmail] = useState<string | null>(null)
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const n: Record<string, string> = {}
@@ -154,9 +155,13 @@ export function SignUp() {
     setBusy(true)
     try {
       if (isSupabaseEnabled) {
-        const { error: sbErr } = await sbSignUp(f.name, f.email, f.pw)
+        const { data, error: sbErr } = await sbSignUp(f.name, f.email, f.pw)
         if (sbErr) {
           setErr({ form: sbErr.message })
+          return
+        }
+        if (!data?.session) {
+          setVerifyEmail(f.email.trim())
           return
         }
       }
@@ -167,6 +172,21 @@ export function SignUp() {
     } finally {
       setBusy(false)
     }
+  }
+  if (verifyEmail) {
+    return (
+      <AuthLayout title="Check your email" desc="One quick step before setting up your organisation." foot={<>Already confirmed? <Link to="/signin" className="font-semibold text-pine-700 hover:underline">Sign in</Link></>}>
+        <div className="space-y-4">
+          <Alert tone="success" title="Verification link sent">
+            We sent a confirmation link to <b>{verifyEmail}</b>. Open the link in your inbox to verify your account and continue to organisation setup.
+          </Alert>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <Button to="/signin" size="lg" className="flex-1">Go to sign in</Button>
+            <Button type="button" variant="secondary" size="lg" onClick={() => setVerifyEmail(null)}>Use another email</Button>
+          </div>
+        </div>
+      </AuthLayout>
+    )
   }
   return (
     <AuthLayout title="Create your account" desc="You will set up your organisation in the next step. It takes about three minutes." foot={<>Already have an account? <Link to="/signin" className="font-semibold text-pine-700 hover:underline">Sign in</Link></>}>

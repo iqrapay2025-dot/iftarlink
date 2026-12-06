@@ -1,5 +1,5 @@
-import { AlertTriangle, ArrowRight, CalendarDays, Clock, HandCoins, Truck, Users } from 'lucide-react'
-import { Badge, Button, Card, CardHeader, Coverage, CoverageLegend, PageHeader, Skeleton, Stat, StatusBadge, fmt, naira, useLoading } from '../components/ui'
+import { AlertTriangle, ArrowRight, CalendarDays, CalendarRange, Clock, HandCoins, Truck, Users } from 'lucide-react'
+import { Badge, Button, Card, CardHeader, Coverage, CoverageLegend, EmptyState, PageHeader, Skeleton, Stat, StatusBadge, fmt, naira, useLoading } from '../components/ui'
 import { Link } from '../lib/router'
 import { useStore, type Store } from '../lib/store'
 import { TODAY, fmtDate } from '../lib/data'
@@ -21,10 +21,10 @@ export function Overview() {
   const st = useStore()
   const loading = useLoading(600)
   const prog = st.programmes[0]
-  const upcoming = st.events.filter((e) => e.programmeId === prog.id && e.status !== 'completed')
+  const upcoming = prog ? st.events.filter((e) => e.programmeId === prog.id && e.status !== 'completed') : []
   const next = upcoming.slice(0, 4)
-  const items = aggregateItems(st, upcoming.map((e) => e.id)).sort((a, b) => b.still / b.required - a.still / a.required)
-  const totalReq = items.reduce((a, i) => a + 1, 0)
+  const items = aggregateItems(st, upcoming.map((e) => e.id)).sort((a, b) => (b.still / Math.max(b.required, 1)) - (a.still / Math.max(a.required, 1)))
+  const totalReq = items.length
   const received = st.financials.filter((f) => f.status === 'received').reduce((a, f) => a + f.amount, 0)
   const expected = st.financials.filter((f) => f.status === 'expected').reduce((a, f) => a + f.amount, 0)
   const vols = upcoming.map((e) => st.eventVolunteers(e.id))
@@ -32,11 +32,14 @@ export function Overview() {
   const openTasks = st.tasks.filter((t) => t.status !== 'delivered' && t.status !== 'cancelled')
   const lateTasks = openTasks.filter((t) => t.due.slice(0, 10) <= TODAY && (t.due.slice(0, 10) < TODAY || t.status === 'collection'))
   const sums = upcoming.map((e) => st.eventSummary(e.id))
-  const cov = sums.reduce((a, s) => a + s.covered, 0) / sums.length
-  const rec = sums.reduce((a, s) => a + s.received, 0) / sums.length
+  const cov = sums.length ? sums.reduce((a, s) => a + s.covered, 0) / sums.length : 0
+  const rec = sums.length ? sums.reduce((a, s) => a + s.received, 0) / sums.length : 0
   const awaiting = st.contributions.filter((c) => c.status === 'submitted' && st.events.find((e) => e.id === c.eventId)?.status !== 'completed').length
   const withdrawn = st.contributions.filter((c) => c.status === 'withdrawn').length
-  const gaps = st.vroles.map((r) => ({ r, f: st.roleFill(r.id) })).filter((x) => x.f.gap > 0 && st.events.find((e) => e.id === x.r.eventId)!.date <= '2027-03-06').sort((a, b) => st.events.find((e) => e.id === a.r.eventId)!.date.localeCompare(st.events.find((e) => e.id === b.r.eventId)!.date) || b.f.gap - a.f.gap).slice(0, 5)
+  const gaps = st.vroles.map((r) => ({ r, f: st.roleFill(r.id) })).filter((x) => {
+    const ev = st.events.find((e) => e.id === x.r.eventId)
+    return x.f.gap > 0 && Boolean(ev && ev.date <= '2027-03-06')
+  }).sort((a, b) => (st.events.find((e) => e.id === a.r.eventId)?.date ?? '').localeCompare(st.events.find((e) => e.id === b.r.eventId)?.date ?? '') || b.f.gap - a.f.gap).slice(0, 5)
   const day = 12
 
   if (loading) return (
@@ -44,6 +47,21 @@ export function Overview() {
       <Skeleton className="h-9 w-full max-w-72 mb-3" /><Skeleton className="h-4 w-full max-w-96 mb-8" />
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-28" />)}</div>
       <div className="grid lg:grid-cols-3 gap-6"><Skeleton className="h-96 lg:col-span-2" /><Skeleton className="h-96" /></div>
+    </div>
+  )
+
+  if (!prog) return (
+    <div>
+      <PageHeader title={`Assalamu alaikum`} desc={`Welcome to ${st.org.name}. Set up your first Ramadan programme to start coordinating iftars.`}
+        actions={<Button to="/app/programmes/new">Create Ramadan programme</Button>} />
+      <Card>
+        <EmptyState
+          icon={<CalendarRange size={22} />}
+          title="No Ramadan programme yet"
+          desc="Create your organisation’s programme, add iftar nights, and publish shareable pledge links for your community."
+          action={<Button to="/app/programmes/new">Create first programme</Button>}
+        />
+      </Card>
     </div>
   )
 

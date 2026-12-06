@@ -22,7 +22,7 @@ const active = (path: string, n: NavItem) => (n.exact ? path === n.to : path.sta
 
 export function AppShell({ path, children }: { path: string; children: ReactNode }) {
   const [drawer, setDrawer] = useState(false)
-  const { org, events, programmes, activity } = useStore()
+  const { org, events, programmes, activity, isDemo } = useStore()
   const ex = useExit(drawer, 230)
   const [notif, setNotif] = useState(false)
   useEffect(() => {
@@ -119,10 +119,12 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
         <Link to="/app" className="px-1 py-1.5 mb-3"><Logo dark /></Link>
         <OrgBlock />
         <div className="mt-4 flex-1 overflow-y-auto no-scrollbar"><NavList /></div>
-        <div className="mt-3 rounded-md bg-pine-950/60 p-3 text-xs text-pine-100/80 leading-relaxed">
-          <p className="font-semibold text-gold-400 mb-0.5">Demonstration workspace</p>
-          Sample data for a fictional organisation. Nothing here is real.
-        </div>
+        {isDemo && (
+          <div className="mt-3 rounded-md bg-pine-950/60 p-3 text-xs text-pine-100/80 leading-relaxed">
+            <p className="font-semibold text-gold-400 mb-0.5">Demonstration workspace</p>
+            Sample data for a fictional organisation. Nothing here is real.
+          </div>
+        )}
       </aside>
 
       {/* mobile top bar */}
@@ -143,10 +145,12 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
             <div className="mt-4 flex-1 overflow-y-auto no-scrollbar"><NavList onPick={() => setDrawer(false)} /></div>
             <div className="pt-3 mt-3 border-t border-white/10 space-y-3">
               <Link to={previewTo} onClick={() => setDrawer(false)} className="flex items-center gap-2.5 px-3 py-2 rounded-full text-sm font-medium text-gold-400 hover:bg-white/8"><ExternalLink size={16} />Preview public page</Link>
-              <div className="rounded-md bg-pine-950/60 p-3 text-xs text-pine-100/80 leading-relaxed">
-                <p className="font-semibold text-gold-400 mb-0.5">Demonstration workspace</p>
-                Sample data for a fictional organisation. Nothing here is real.
-              </div>
+              {isDemo && (
+                <div className="rounded-md bg-pine-950/60 p-3 text-xs text-pine-100/80 leading-relaxed">
+                  <p className="font-semibold text-gold-400 mb-0.5">Demonstration workspace</p>
+                  Sample data for a fictional organisation. Nothing here is real.
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -161,7 +165,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
               <span key={i} className="flex items-center gap-2"><span className="text-faint">/</span>
                 {c.to ? <Link to={c.to} className="text-muted hover:text-ink hover:underline">{c.label}</Link> : <span className="font-semibold text-ink">{c.label}</span>}</span>
             ))}
-            <Badge tone="gold" className="ml-3">Demo data</Badge>
+            {isDemo && <Badge tone="gold" className="ml-3">Demo data</Badge>}
           </nav>
           <div className="flex items-center gap-3">
             <Link to={previewTo} className="inline-flex items-center gap-1.5 text-sm font-medium text-pine-700 hover:underline"><ExternalLink size={15} />Preview public page</Link>
@@ -170,7 +174,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
           </div>
         </div>
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-12 max-w-[1280px] w-full mx-auto"><div key={path} className="anim-page">{children}</div></main>
-        <div className="lg:hidden bg-gold-50 border-t border-gold-100 text-xs text-gold-700 text-center py-1.5 mb-[68px]">Demonstration data · fictional organisation</div>
+        {isDemo && <div className="lg:hidden bg-gold-50 border-t border-gold-100 text-xs text-gold-700 text-center py-1.5 mb-[68px]">Demonstration data · fictional organisation</div>}
       </div>
 
       {/* mobile bottom nav */}

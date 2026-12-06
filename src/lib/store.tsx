@@ -50,6 +50,7 @@ function build(
   withSbOrg: (fn: (orgId: string) => Promise<void> | void) => void,
   makeId: (prefix: string) => string,
   ensureSbOrg: (patch: Partial<typeof D.ORG>) => boolean,
+  isDemo: boolean,
 ) {
   const log = (text: string, kind: D.Activity['kind']) => (st: State): State => ({ ...st, activity: [{ id: 'a' + Math.random(), text, time: 'Just now', kind }, ...st.activity] })
   const upd = (f: (s: State) => State, text?: string, kind?: D.Activity['kind']) => {
@@ -89,7 +90,7 @@ function build(
   }
 
   return {
-    ...s, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
+    ...s, isDemo, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
     eventName: (id: string) => s.events.find((e) => e.id === id)?.name ?? 'Whole programme',
     // ----- contributions
     addPledge: (p: { reqId: string; who: string; phone: string; qty: number; source: 'public' | 'organiser'; delivery?: string; anonymous?: boolean; autoConfirm?: boolean; received?: number }) => {
@@ -296,6 +297,7 @@ export type Store = ReturnType<typeof build>
 const Ctx = createContext<Store | null>(null)
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [s, setS] = useState<State>(initial)
+  const [isDemo, setIsDemo] = useState<boolean>(true)
   const sbOrgIdRef = useRef<string | null>(null)
   const sbUserRef = useRef<boolean>(false)
   const orgPromiseRef = useRef<Promise<string | null> | null>(null)
@@ -333,6 +335,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!active) return
         if (ctx) {
           sbUserRef.current = true
+          if (active) setIsDemo(false)
           if (ctx.orgId) {
             sbOrgIdRef.current = ctx.orgId
             const remote = await fetchSupabaseWorkspace(ctx.orgId)
@@ -363,6 +366,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } else {
           sbUserRef.current = false
           sbOrgIdRef.current = null
+          if (active) setIsDemo(true)
         }
       }
       apiFetch<State>('/api/workspace')
@@ -386,7 +390,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const store = useMemo(() => build(s, set, withSbOrg, makeId, ensureSbOrg), [s, set, withSbOrg, makeId, ensureSbOrg])
+  const wrappedEnsureSbOrg = useCallback((patch: Partial<typeof D.ORG>) => {
+    if (patch.name && patch.name.trim() && patch.name.trim() !== D.ORG.name) setIsDemo(false)
+    return ensureSbOrg(patch)
+  }, [ensureSbOrg])
+
+  const store = useMemo(() => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo), [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo])
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
 export const useStore = () => useContext(Ctx)!
