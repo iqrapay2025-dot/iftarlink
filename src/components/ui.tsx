@@ -3,7 +3,7 @@ import {
   Children, createContext, isValidElement, useContext, useEffect, useRef, useState,
   type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, Info, X, XCircle, Inbox } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, Eye, EyeOff, Info, X, XCircle, Inbox } from 'lucide-react'
 import { Link } from '../lib/router'
 
 export function useExit(open: boolean, ms = 200) {
@@ -295,8 +295,27 @@ export function Field({ label, hint, error, required, hideOptional, children, cl
   )
 }
 const inputCls = 'w-full h-[42px] rounded-[10px] border border-sand-300 bg-white px-3.5 text-sm text-ink shadow-[0_1px_2px_rgb(11_43_35/0.04)] placeholder:text-faint hover:border-pine-500/60 focus:border-pine-700 focus:outline-none focus:ring-3 focus:ring-pine-600/15 aria-[invalid=true]:border-clay-600'
-export function Input({ invalid, className, ...p }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
-  return <input aria-invalid={invalid} className={cn(inputCls, className)} {...p} />
+export function Input({ invalid, className, type, ...p }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
+  const [show, setShow] = useState(false)
+  if (type === 'password') {
+    return (
+      <div className="relative">
+        <input aria-invalid={invalid} type={show ? 'text' : 'password'} className={cn(inputCls, 'pr-10', className)} {...p} />
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault()
+            setShow((v) => !v)
+          }}
+          aria-label={show ? 'Hide password' : 'Show password'}
+          className="absolute right-2 top-1/2 -translate-y-1/2 size-8 inline-flex items-center justify-center rounded-md text-muted hover:text-ink hover:bg-ivory-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-pine-600/30"
+        >
+          {show ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+      </div>
+    )
+  }
+  return <input aria-invalid={invalid} type={type} className={cn(inputCls, className)} {...p} />
 }
 
 type SelectOpt = { value: string; label: string; disabled?: boolean }
