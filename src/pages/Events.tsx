@@ -1,0 +1,244 @@
+import { useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, MessageCircle, Link2 } from 'lucide-react'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, cn, fmt, useLoading, useToast } from '../components/ui'
+import { Link, navigate } from '../lib/router'
+import { useStore } from '../lib/store'
+import { addDays, fmtDate, TODAY, type IftarEvent } from '../lib/data'
+import { ContributionsTable, RequirementsPanel } from './Contributions'
+import { EventRoles } from './Volunteers'
+import { TaskList } from './Logistics'
+
+/* ---------- Calendar ---------- */
+export function CalendarView({ events, initial = '2027-03', programmeStart }: { events: IftarEvent[]; initial?: string; programmeStart?: string }) {
+  const [ym, setYm] = useState(initial)
+  const [y, m] = ym.split('-').map(Number)
+  const first = new Date(Date.UTC(y, m - 1, 1))
+  const offset = (first.getUTCDay() + 6) % 7 // Monday first
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const cells = Array.from({ length: Math.ceil((offset + days) / 7) * 7 }, (_, i) => i - offset + 1)
+  const shift = (n: number) => { const d = new Date(Date.UTC(y, m - 1 + n, 1)); setYm(d.toISOString().slice(0, 7)) }
+  const dayOf = (iso: string) => Math.round((new Date(iso).getTime() - new Date(programmeStart ?? '2027-02-18').getTime()) / 864e5) + 1
+  return (
+    <Card pad={false}>
+      <div className="flex items-center justify-between px-4 py-3 border-b border-sand-200">
+        <h3 className="font-semibold text-lg">{first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h3>
+        <div className="flex gap-1"><Button variant="secondary" size="sm" aria-label="Previous month" onClick={() => shift(-1)}><ChevronLeft size={16} /></Button><Button variant="secondary" size="sm" aria-label="Next month" onClick={() => shift(1)}><ChevronRight size={16} /></Button></div>
+      </div>
+      <div className="grid grid-cols-7 text-center text-[11px] sm:text-xs font-semibold text-muted border-b border-sand-200">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="py-2">{d}</div>)}</div>
+      <div className="grid grid-cols-7">
+        {cells.map((d, i) => {
+          const iso = d >= 1 && d <= days ? `${ym}-${String(d).padStart(2, '0')}` : ''
+          const evs = iso ? events.filter((e) => e.date === iso) : []
+          const rd = iso ? dayOf(iso) : 0
+          return (
+            <div key={i} className={cn('min-h-[72px] sm:min-h-[96px] border-b border-r border-sand-200 p-1 sm:p-1.5 [&:nth-child(7n)]:border-r-0', !iso && 'bg-ivory-50', iso === TODAY && 'bg-gold-50')}>
+              {iso && <div className="flex justify-between items-start"><span className={cn('text-xs font-semibold', iso === TODAY ? 'bg-pine-800 text-white rounded-full size-5 inline-flex items-center justify-center' : 'text-muted')}>{d}</span>{rd >= 1 && rd <= 30 && <span className="hidden sm:block text-[10px] text-faint">R{rd}</span>}</div>}
+              {evs.map((e) => (
+                <Link key={e.id} to={`/app/events/${e.id}`} className={cn('mt-1 block rounded px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-semibold truncate', e.status === 'completed' ? 'bg-ivory-200 text-muted' : e.status === 'draft' ? 'border border-dashed border-pine-500 text-pine-700' : 'bg-pine-800 text-white')}>
+                  <span className="sm:hidden">D{e.day}</span><span className="hidden sm:inline">{e.name.replace('Iftar · ', 'Iftar ')}</span>
+                </Link>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+      <div className="flex flex-wrap gap-4 px-4 py-3 text-xs text-muted"><span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-pine-800" />Published</span><span className="flex items-center gap-1.5"><i className="size-3 rounded-sm border border-dashed border-pine-500" />Draft</span><span className="flex items-center gap-1.5"><i className="size-3 rounded-sm bg-ivory-200" />Completed</span></div>
+    </Card>
+  )
+}
+
+/* ---------- Event form ---------- */
+export function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode: 'create' | 'edit' | 'duplicate'; onDone: (id: string) => void; onCancel: () => void }) {
+  const st = useStore(); const toast = useToast()
+  const dup = mode === 'duplicate'
+  const [f, setF] = useState({
+    name: dup ? `${event!.name} (copy)` : event?.name ?? '', date: dup ? addDays(event!.date, 2) : event?.date ?? '', time: event?.time ?? '7:05 PM',
+    venue: event?.venue ?? 'Main courtyard', expected: String(event?.expected ?? ''), publish: dup ? false : event?.status === 'published',
+    deadline: dup ? '' : event?.deadline ?? '', contact: event?.contact ?? 'Hajiya Fatima Bello · +234 802 555 0142', notes: event?.notes ?? '',
+    copyReq: true, copyRoles: true,
+  })
+  const [err, setErr] = useState<Record<string, string>>({})
+  const [confirmDate, setConfirmDate] = useState(false)
+  const pledgeCount = mode === 'edit' && event ? st.contributions.filter((c) => c.eventId === event.id && c.status !== 'withdrawn').length : 0
+  const dateChanged = mode === 'edit' && event && f.date !== event.date
+  const save = () => {
+    const n: Record<string, string> = {}
+    if (!f.name.trim()) n.name = 'Give the event a name, e.g. Iftar · Day 14'
+    if (!f.date) n.date = 'Choose the date of the iftar'
+    if (!(Number(f.expected) > 0)) n.expected = 'Enter an estimate of how many people to expect'
+    if (f.deadline && f.date && f.deadline > f.date) n.deadline = 'The deadline should be on or before the event date'
+    setErr(n)
+    if (Object.keys(n).length) return
+    if (dateChanged && pledgeCount > 0 && !confirmDate) return setConfirmDate(true)
+    doSave()
+  }
+  const doSave = () => {
+    const base = { name: f.name, date: f.date, time: f.time, venue: f.venue, expected: Number(f.expected), deadline: f.deadline, contact: f.contact, notes: f.notes, status: (f.publish ? 'published' : 'draft') as IftarEvent['status'] }
+    if (mode === 'edit' && event) { const a = st.updateEvent(event.id, base); toast(a ? `Event updated. ${a} pledges flagged for review.` : 'Event updated'); onDone(event.id) }
+    else {
+      const day = Math.round((new Date(f.date).getTime() - new Date('2027-02-18').getTime()) / 864e5) + 1
+      const id = st.addEvent({ ...base, programmeId: 'p1448', day, pattern: 'custom' }, dup && (f.copyReq || f.copyRoles) ? event!.id : undefined, dup && f.copyRoles, f.copyReq)
+      toast(dup ? 'Event duplicated' : 'Event created'); onDone(id)
+    }
+  }
+  return (
+    <div className="space-y-5">
+      <Field label="Event name" required error={err.name}><Input value={f.name} invalid={!!err.name} placeholder="e.g. Iftar · Day 14" onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+      <div className="grid sm:grid-cols-3 gap-4">
+        <Field label="Date" required error={err.date}><Input type="date" value={f.date} invalid={!!err.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+        <Field label="Serving time" required hint="Africa/Lagos time"><Input value={f.time} placeholder="e.g. 7:05 PM" onChange={(e) => setF({ ...f, time: e.target.value })} /></Field>
+        <Field label="Expected guests" required error={err.expected} hint="An estimate is fine."><Input type="number" min={1} inputMode="numeric" value={f.expected} invalid={!!err.expected} placeholder="e.g. 300" onChange={(e) => setF({ ...f, expected: e.target.value })} /></Field>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Venue" required hint="Shown publicly only if the event is public."><Input value={f.venue} placeholder="e.g. Main courtyard" onChange={(e) => setF({ ...f, venue: e.target.value })} /></Field>
+        <Field label="Contribution deadline" hideOptional error={err.deadline} hint="After this, the public page asks people to contact you."><Input type="date" value={f.deadline} invalid={!!err.deadline} onChange={(e) => setF({ ...f, deadline: e.target.value })} /></Field>
+      </div>
+      <Field label="Organiser contact on the public page" required hint="The official person or number contributors should call."><Input value={f.contact} placeholder="e.g. Hajiya Fatima Bello · +234 802 555 0142" onChange={(e) => setF({ ...f, contact: e.target.value })} /></Field>
+      <Field label="Notes" hideOptional hint="Internal notes are never shown publicly."><Textarea value={f.notes} placeholder="Optional internal planning notes for the committee" onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+      <Toggle checked={f.publish} onChange={(v) => setF({ ...f, publish: v })} label="Make this event public" desc="Publishes a shareable page. You can switch it back to private at any time." />
+      {dup && (
+        <div className="rounded-[12px] bg-ivory-50 border border-sand-200 p-4 space-y-2.5"><p className="text-sm font-semibold">Copy from “{event!.name}”</p>
+          <Checkbox checked={f.copyReq} onChange={(v) => setF({ ...f, copyReq: v })} label="Food and supply requirements (pledges are never copied)" />
+          <Checkbox checked={f.copyRoles} onChange={(v) => setF({ ...f, copyRoles: v })} label="Volunteer roles and headcounts" /></div>
+      )}
+      {dateChanged && pledgeCount > 0 && <Alert tone="warn" title="Changing the date affects existing pledges">{pledgeCount} pledges will stay as they are and be flagged for review so you can tell contributors about the new date.</Alert>}
+      <div className="border-t border-sand-200/80 pt-5 mt-2 flex flex-wrap justify-end gap-3"><Button variant="secondary" onClick={onCancel}>Cancel</Button><Button onClick={save}>{mode === 'edit' ? 'Save changes' : dup ? 'Create duplicate' : 'Create event'}</Button></div>
+      <ConfirmDialog danger={false} open={confirmDate} onClose={() => setConfirmDate(false)} title="Move this event?" confirmLabel="Move event and flag pledges" onConfirm={() => { setConfirmDate(false); doSave() }}>
+        <p>{pledgeCount} contributors have pledged for the original date. Their pledges are not changed, but each will be flagged so you can confirm the new date with them.</p></ConfirmDialog>
+    </div>
+  )
+}
+export function NewEvent() {
+  return (
+    <div className="max-w-3xl">
+      <PageHeader back={{ to: '/app/events', label: 'Events' }} title="New iftar event" desc="Add a single event to Ramadan 1448 AH. To add many at once, use the schedule builder when creating a programme." />
+      <Card><EventForm mode="create" onDone={(id) => navigate(`/app/events/${id}`)} onCancel={() => navigate('/app/events')} /></Card>
+    </div>
+  )
+}
+
+/* ---------- List ---------- */
+export function EventsPage() {
+  const st = useStore()
+  const [view, setView] = useState<'list' | 'calendar'>('list'); const [filter, setFilter] = useState('upcoming'); const [q, setQ] = useState('')
+  const loading = useLoading(450)
+  const rows = useMemo(() => st.events.filter((e) => (filter === 'all' || (filter === 'upcoming' ? e.status !== 'completed' : e.status === filter)) && e.name.toLowerCase().includes(q.toLowerCase())), [st.events, filter, q])
+  return (
+    <div>
+      <PageHeader title="Events" desc="Every iftar in Ramadan 1448 AH. Open an event to manage requirements, volunteers and logistics." actions={<Button to="/app/events/new"><Plus size={16} />New event</Button>} />
+      <div className="flex flex-wrap items-center gap-3 mb-5">
+        <Segmented value={view} onChange={setView} options={[{ value: 'list', label: 'List' }, { value: 'calendar', label: 'Calendar' }]} />
+        <Segmented value={filter} onChange={setFilter} options={[{ value: 'upcoming', label: 'Upcoming' }, { value: 'draft', label: 'Drafts' }, { value: 'completed', label: 'Completed' }, { value: 'all', label: 'All' }]} />
+        {view === 'list' && <SearchInput value={q} onChange={setQ} placeholder="Search events" />}
+      </div>
+      {loading ? <div className="space-y-3">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-20" />)}</div> : view === 'calendar' ? <CalendarView events={rows} /> : rows.length === 0 ? (
+        <Card><EmptyState icon={<CalendarDays size={22} />} title="No events match" desc="Change the filter, or create a new iftar event for this programme." action={<Button to="/app/events/new">New event</Button>} /></Card>
+      ) : (
+        <Card pad={false}><ul className="divide-y divide-sand-200">
+          {rows.map((e) => {
+            const s = st.eventSummary(e.id), v = st.eventVolunteers(e.id), d = new Date(e.date + 'T12:00:00Z')
+            return (
+              <li key={e.id}><Link to={`/app/events/${e.id}`} className="grid grid-cols-[56px_1fr] sm:grid-cols-[56px_1.2fr_1.3fr_auto] gap-x-4 gap-y-2 items-center px-4 sm:px-5 py-4 hover:bg-ivory-100">
+                <div className="rounded-md bg-pine-50 text-center py-1.5"><p className="text-[11px] font-semibold text-pine-700 uppercase">{d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}</p><p className="font-display text-xl font-semibold leading-none text-pine-900">{d.getUTCDate()}</p></div>
+                <div className="min-w-0"><p className="font-semibold truncate">{e.name}</p><p className="text-[13px] text-muted">{fmtDate(e.date, { weekday: 'long' })} · {e.time} · {e.expected} guests</p></div>
+                <div className="col-span-2 sm:col-span-1">
+                  <div className="flex justify-between text-xs text-muted mb-1"><span>{Math.round(s.covered * 100)}% pledged · {Math.round(s.received * 100)}% received</span><span className="inline-flex items-center gap-1"><Users size={12} />{v.confirmed}/{v.needed}</span></div>
+                  <Coverage required={100} pledged={s.covered * 100} received={s.received * 100} />
+                </div>
+                <div className="hidden sm:block"><StatusBadge status={e.status} label={e.status === 'published' ? 'Public' : e.status === 'draft' ? 'Private draft' : 'Completed'} /></div>
+              </Link></li>
+            )
+          })}
+        </ul></Card>
+      )}
+    </div>
+  )
+}
+
+/* ---------- Share ---------- */
+export function ShareBox({ event }: { event: IftarEvent }) {
+  const toast = useToast()
+  const url = `https://iftarlink.example/e/${event.id}`
+  const text = `Assalamu alaikum. Al-Huda Islamic Centre is serving iftar on ${fmtDate(event.date, { weekday: 'long', day: 'numeric', month: 'long' })}. See what is needed and how you can help (food, supplies or volunteering): ${url}`
+  const [msg, setMsg] = useState(text)
+  return (
+    <div className="space-y-4">
+      <Field label="Public link" required><div className="flex flex-col sm:flex-row gap-2"><Input readOnly value={url} onFocus={(e) => e.target.select()} /><Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(url); toast('Link copied') }}><Copy size={15} />Copy</Button></div></Field>
+      <Field label="Message for WhatsApp" required hint="Prefilled and editable. IftarLink does not send messages automatically."><Textarea rows={4} value={msg} onChange={(e) => setMsg(e.target.value)} /></Field>
+      <div className="flex flex-wrap gap-2.5">
+        <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(msg)}`} className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-full bg-[#1f8f4f] text-white text-sm font-semibold hover:bg-[#177a42]"><MessageCircle size={16} />Share on WhatsApp</a>
+        <Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(msg); toast('Message copied') }}><Copy size={15} />Copy message</Button>
+        <Button variant="secondary" to={`/e/${event.id}`}><ExternalLink size={15} />Open public page</Button>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- Event detail ---------- */
+export function EventDetail({ id }: { id: string }) {
+  const st = useStore(); const toast = useToast()
+  const e = st.events.find((x) => x.id === id)
+  const [tab, setTab] = useState('overview'); const [modal, setModal] = useState<'edit' | 'dup' | null>(null); const [unpub, setUnpub] = useState(false)
+  if (!e) return <Card><EmptyState title="Event not found" desc="It may have been removed." action={<Button to="/app/events">Back to events</Button>} /></Card>
+  const s = st.eventSummary(e.id), v = st.eventVolunteers(e.id)
+  const tasks = st.tasks.filter((t) => t.eventId === e.id)
+  const pledgesN = st.contributions.filter((c) => c.eventId === e.id && c.status !== 'withdrawn').length
+  return (
+    <div>
+      <PageHeader back={{ to: '/app/events', label: 'Events' }}
+        title={<span className="flex flex-wrap items-center gap-3">{e.name}<StatusBadge status={e.status} label={e.status === 'published' ? 'Public' : e.status === 'draft' ? 'Private draft' : 'Completed'} /></span>}
+        desc={`${fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · ${e.time} · ${e.venue}`}
+        actions={<><Button variant="secondary" onClick={() => setModal('dup')}><Copy size={15} />Duplicate</Button><Button variant="secondary" onClick={() => setModal('edit')}><Pencil size={15} />Edit</Button>
+          {e.status === 'published' ? <Button variant="secondary" onClick={() => setUnpub(true)}><EyeOff size={15} />Make private</Button> : e.status === 'draft' ? <Button onClick={() => { st.updateEvent(e.id, { status: 'published' }); toast('Event published. Share the link from the Public page tab.') }}><Globe size={15} />Publish</Button> : null}</>} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'overview', label: 'Overview' }, { value: 'requirements', label: 'Requirements', count: s.items.length }, { value: 'pledges', label: 'Pledges & receipts', count: pledgesN }, { value: 'volunteers', label: 'Volunteers' }, { value: 'logistics', label: 'Logistics', count: tasks.length }, { value: 'public', label: 'Public page' }]} />
+      {tab === 'overview' && (
+        <div className="grid lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-6">
+            <div className="grid sm:grid-cols-3 gap-4">
+              {[['Items pledged', Math.round(s.covered * 100) + '%', `${s.openItems} items still needed`], ['Items received', Math.round(s.received * 100) + '%', 'of required quantities'], ['Volunteers', `${v.confirmed}/${v.needed}`, `${v.pending} awaiting confirmation`]].map(([l, val, sub]) => (
+                <Card key={l} className="!p-4"><p className="text-[13px] font-medium text-muted">{l}</p><p className="font-display text-3xl font-semibold text-pine-900 mt-1">{val}</p><p className="text-[13px] text-muted mt-1">{sub}</p></Card>
+              ))}
+            </div>
+            <Card><CardHeader title="Still needed" desc="Items with a gap between required and pledged." action={<Button size="sm" variant="ghost" onClick={() => setTab('requirements')}>All requirements</Button>} />
+              {s.items.filter((i) => i.st.stillNeeded > 0).length === 0 ? <p className="text-sm text-pine-700 font-semibold">Everything is covered by pledges.</p> : (
+                <ul className="space-y-3">{s.items.filter((i) => i.st.stillNeeded > 0).map(({ r, st: x }) => (
+                  <li key={r.id}><div className="flex justify-between text-sm mb-1.5"><span className="font-semibold">{r.item}</span><span className="text-clay-600 font-semibold tabular-nums">{fmt(x.stillNeeded)} {r.unit} needed</span></div><Coverage required={r.required} pledged={x.pledged} received={x.received} /></li>
+                ))}</ul>)}
+            </Card>
+          </div>
+          <Card className="h-fit"><CardHeader title="Event details" />
+            <dl className="space-y-3.5 text-sm">
+              {[[Clock, 'Serving time', e.time], [MapPin, 'Venue', e.venue], [Users, 'Expected guests', String(e.expected)], [CalendarDays, 'Contribution deadline', e.deadline ? fmtDate(e.deadline) : 'None set'], [Link2, 'Organiser contact', e.contact]].map(([Ic, k, val]) => {
+                const I = Ic as typeof Clock
+                return <div key={k as string} className="flex gap-3"><I size={16} className="text-pine-700 mt-0.5 shrink-0" /><div><dt className="text-xs text-muted">{k as string}</dt><dd className="font-medium">{val as string}</dd></div></div>
+              })}
+            </dl>
+            {e.notes && <p className="mt-4 text-sm bg-ivory-100 rounded-md p-3"><b>Internal note:</b> {e.notes}</p>}
+          </Card>
+        </div>
+      )}
+      {tab === 'requirements' && <RequirementsPanel eventId={e.id} />}
+      {tab === 'pledges' && <ContributionsTable eventId={e.id} />}
+      {tab === 'volunteers' && <EventRoles eventId={e.id} />}
+      {tab === 'logistics' && <TaskList eventId={e.id} />}
+      {tab === 'public' && (
+        <div className="grid lg:grid-cols-2 gap-6">
+          <Card><CardHeader title="Share this event" desc={e.status === 'published' ? 'Anyone with the link can see this page.' : 'This event is private. Publish it to enable the link.'} />
+            {e.status === 'published' ? <ShareBox event={e} /> : <EmptyState icon={<EyeOff size={22} />} title="Not public yet" desc="Review the requirements, then publish when you are ready." action={e.status === 'draft' ? <Button onClick={() => { st.updateEvent(e.id, { status: 'published' }); toast('Event published') }}>Publish event</Button> : undefined} />}
+          </Card>
+          <Card><CardHeader title="What the public sees" />
+            <ul className="text-sm space-y-2.5">
+              {['Organisation name, location and official contacts', 'Date, time, venue and deadline', 'Items needed, with outstanding quantities and overall progress', 'Volunteer roles that still need people', 'Safety guidance on verifying payment details'].map((t) => <li key={t} className="flex gap-2"><Badge tone="green">Public</Badge>{t}</li>)}
+              {['Names, phone numbers or amounts of contributors', 'Volunteer contact lists', 'Internal notes and financial records'].map((t) => <li key={t} className="flex gap-2"><Badge>Never shown</Badge>{t}</li>)}
+            </ul>
+            <Button className="mt-5" variant="secondary" to={`/e/${e.id}`}><ExternalLink size={15} />Preview public page</Button>
+          </Card>
+        </div>
+      )}
+      <Modal open={modal === 'edit'} onClose={() => setModal(null)} wide title="Edit event" desc={e.name}><EventForm mode="edit" event={e} onDone={() => setModal(null)} onCancel={() => setModal(null)} /></Modal>
+      <Modal open={modal === 'dup'} onClose={() => setModal(null)} wide title="Duplicate event" desc="Create a new event based on this one."><EventForm mode="duplicate" event={e} onDone={(nid) => { setModal(null); navigate(`/app/events/${nid}`) }} onCancel={() => setModal(null)} /></Modal>
+      <ConfirmDialog open={unpub} onClose={() => setUnpub(false)} title="Make this event private?" confirmLabel="Make private" onConfirm={() => { st.updateEvent(e.id, { status: 'draft' }); toast('Event is now private') }}>
+        <p>The public link will stop working, including links already shared on WhatsApp. Existing pledges and volunteers are kept.</p></ConfirmDialog>
+    </div>
+  )
+}

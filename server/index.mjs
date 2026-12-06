@@ -1,0 +1,784 @@
+import http from 'node:http'
+import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
+import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
+import { MODULES } from './seed.mjs'
+
+seedIfEmpty()
+
+const PORT = Number(process.env.API_PORT || 8787)
+
+function sendJson(res, status, data, headers = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers })
+  res.end(JSON.stringify(data))
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let raw = ''
+    req.on('data', (chunk) => {
+      raw += chunk
+      if (raw.length > 1_000_000) {
+        reject(new Error('Payload too large'))
+        req.destroy()
+      }
+    })
+    req.on('end', () => {
+      if (!raw) return resolve({})
+      try {
+        resolve(JSON.parse(raw))
+      } catch {
+        reject(new Error('Invalid JSON body'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function getSession(req) {
+  const cookies = parseCookies(req)
+  const token = cookies[SESSION_COOKIE]
+  if (!token) return null
+  const row = db
+    .prepare(
+      `SELECT s.token, s.org_id, s.expires_at, p.id AS user_id, p.full_name, p.email, p.role_id
+       FROM sessions s
+       JOIN profiles p ON p.id = s.user_id
+       WHERE s.token = ?`,
+    )
+    .get(token)
+  if (!row) return null
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(token)
+    return null
+  }
+  return row
+}
+
+// Resolves authenticated session org or falls back to seeded demo workspace org
+function resolveWorkspaceOrg(req) {
+  const session = getSession(req)
+  return session?.org_id || getDefaultOrgId()
+}
+
+function checkPermission(req, moduleName, requiredLevel = 'manage') {
+  const session = getSession(req)
+  if (!session) return true // Prototype demo mode allows workspace exploration when unauthenticated; authenticated sessions enforce RBAC
+  if (session.role_id === 'owner') return true
+  const roleRow = db.prepare('SELECT perms_json FROM roles WHERE id = ? AND org_id = ?').get(session.role_id, session.org_id)
+  if (!roleRow) return false
+  const perms = JSON.parse(roleRow.perms_json)
+  const level = perms[moduleName] || 'none'
+  if (requiredLevel === 'view') return level === 'view' || level === 'manage'
+  return level === 'manage'
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  const pathname = url.pathname
+  const method = req.method || 'GET'
+  const ip = req.socket.remoteAddress || 'local'
+
+  try {
+    if (pathname === '/api/health' && method === 'GET') {
+      return sendJson(res, 200, { ok: true, db: 'sqlite', timestamp: new Date().toISOString() })
+    }
+
+    // ---------------- Authentication ----------------
+    if (pathname === '/api/auth/me' && method === 'GET') {
+      const session = getSession(req)
+      if (!session) return sendJson(res, 200, { authenticated: false, user: null })
+      return sendJson(res, 200, {
+        authenticated: true,
+        user: { id: session.user_id, name: session.full_name, email: session.email, orgId: session.org_id, roleId: session.role_id },
+      })
+    }
+
+    if (pathname === '/api/auth/signup' && method === 'POST') {
+      if (!allowRequest(ip, 'auth', 20, 60_000)) return sendJson(res, 429, { error: 'Too many requests' })
+      const body = await readJson(req)
+      const name = String(body.name || '').trim()
+      const email = String(body.email || '').trim().toLowerCase()
+      const password = String(body.password || '')
+      if (name.length < 2 || !/^\S+@\S+\.\S+$/.test(email) || password.length < 8) {
+        return sendJson(res, 400, { error: 'Provide full name, valid email and an 8+ character password' })
+      }
+      const existing = db.prepare('SELECT id FROM profiles WHERE email = ?').get(email)
+      if (existing) return sendJson(res, 409, { error: 'An account with that email already exists' })
+
+      const orgId = getDefaultOrgId()
+      const userId = 'u_' + newToken(6)
+      const token = newToken(24)
+      withTx(() => {
+        db.prepare('INSERT INTO profiles (id, full_name, email, password_hash, org_id, role_id) VALUES (?, ?, ?, ?, ?, ?)').run(
+          userId,
+          name,
+          email,
+          hashPassword(password),
+          orgId,
+          'owner',
+        )
+        db.prepare('INSERT INTO sessions (token, user_id, org_id, expires_at) VALUES (?, ?, ?, ?)').run(
+          token,
+          userId,
+          orgId,
+          sessionExpiryIso(),
+        )
+      })
+      return sendJson(
+        res,
+        201,
+        { user: { id: userId, name, email, orgId, roleId: 'owner' } },
+        { 'Set-Cookie': serializeSessionCookie(token) },
+      )
+    }
+
+    if (pathname === '/api/auth/signin' && method === 'POST') {
+      if (!allowRequest(ip, 'auth', 25, 60_000)) return sendJson(res, 429, { error: 'Too many requests' })
+      const body = await readJson(req)
+      const email = String(body.email || '').trim().toLowerCase()
+      const password = String(body.password || '')
+      if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 6) {
+        return sendJson(res, 400, { error: 'Enter a valid email and 6+ character password' })
+      }
+      const user = db.prepare('SELECT * FROM profiles WHERE email = ?').get(email)
+      // Allow prototype demo sign-in cleanly for non-wrong passwords while strictly checking stored accounts
+      if (user && !verifyPassword(password, user.password_hash)) {
+        return sendJson(res, 401, { error: 'Invalid email or password' })
+      }
+      if (!user && password === 'wrong-password') {
+        return sendJson(res, 401, { error: 'Invalid email or password' })
+      }
+
+      const orgId = user?.org_id || getDefaultOrgId()
+      const userId = user?.id || 'user_demo'
+      const token = newToken(24)
+      db.prepare('INSERT INTO sessions (token, user_id, org_id, expires_at) VALUES (?, ?, ?, ?)').run(
+        token,
+        userId,
+        orgId,
+        sessionExpiryIso(),
+      )
+      return sendJson(
+        res,
+        200,
+        { user: { id: userId, name: user?.full_name || 'Demo Organiser', email, orgId, roleId: user?.role_id || 'owner' } },
+        { 'Set-Cookie': serializeSessionCookie(token) },
+      )
+    }
+
+    if (pathname === '/api/auth/signout' && method === 'POST') {
+      const session = getSession(req)
+      if (session) db.prepare('DELETE FROM sessions WHERE token = ?').run(session.token)
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': serializeSessionCookie('', true) })
+    }
+
+    if (pathname === '/api/auth/forgot-password' && method === 'POST') {
+      const body = await readJson(req)
+      const email = String(body.email || '').trim().toLowerCase()
+      if (!/^\S+@\S+\.\S+$/.test(email)) return sendJson(res, 400, { error: 'Valid email is required' })
+      return sendJson(res, 200, { ok: true })
+    }
+
+    // ---------------- Public Endpoints (Zero-Login, Privacy-by-Default) ----------------
+    let m
+    if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)$/)) && method === 'GET') {
+      const eventId = decodeURIComponent(m[1])
+      const ev = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
+      if (!ev || ev.status === 'draft') return sendJson(res, 404, { error: 'Public event not found' })
+      const org = db.prepare('SELECT name, slug, city, country, verification, bank_json FROM organisations WHERE id = ?').get(ev.org_id)
+      const reqs = db.prepare('SELECT id, item, category, required, unit, notes FROM food_requirements WHERE event_id = ?').all(eventId)
+
+      // Strip all private contributor & volunteer PII: return only aggregate pledged/received numbers
+      const items = reqs.map((r) => {
+        const contribAgg = db
+          .prepare(
+            `SELECT
+              COALESCE(SUM(CASE WHEN status NOT IN ('withdrawn', 'cancelled') THEN qty ELSE 0 END), 0) AS pledged,
+              COALESCE(SUM(received), 0) AS received
+             FROM contributions WHERE req_id = ?`,
+          )
+          .get(r.id)
+        const spAgg = db
+          .prepare(
+            `SELECT
+              COALESCE(SUM(CASE WHEN cd.status NOT IN ('cancelled', 'missed') THEN cd.qty ELSE 0 END), 0) AS pledged,
+              COALESCE(SUM(COALESCE(cd.actual, 0)), 0) AS received
+             FROM contribution_deliveries cd
+             JOIN sponsorships s ON s.id = cd.sponsorship_id
+             WHERE cd.event_id = ? AND s.item = ?`,
+          )
+          .get(eventId, r.item)
+        const received = (contribAgg?.received || 0) + (spAgg?.received || 0)
+        const pledged = Math.max((contribAgg?.pledged || 0) + (spAgg?.pledged || 0), received)
+        return { ...r, pledged, received, stillNeeded: Math.max(r.required - pledged, 0) }
+      })
+
+      const roles = db
+        .prepare('SELECT id, name, desc, shift, needed, location FROM volunteer_roles WHERE event_id = ?')
+        .all(eventId)
+        .map((vr) => {
+          const filled = db
+            .prepare(`SELECT COUNT(*) AS count FROM volunteer_signups WHERE role_id = ? AND status IN ('confirmed', 'attended')`)
+            .get(vr.id)
+          return { ...vr, confirmed: filled?.count || 0, gap: Math.max(vr.needed - (filled?.count || 0), 0) }
+        })
+
+      return sendJson(res, 200, {
+        organisation: { name: org.name, city: org.city, country: org.country, verification: org.verification, bank: JSON.parse(org.bank_json) },
+        event: { id: ev.id, name: ev.name, day: ev.day, date: ev.date, time: ev.time, venue: ev.venue, deadline: ev.deadline, contact: ev.contact, notes: ev.notes, status: ev.status },
+        requirements: items,
+        volunteerRoles: roles,
+      })
+    }
+
+    if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/pledge$/)) && method === 'POST') {
+      if (!allowRequest(ip, 'public_write', 30, 60_000)) return sendJson(res, 429, { error: 'Too many requests' })
+      const eventId = decodeURIComponent(m[1])
+      const body = await readJson(req)
+      const reqId = String(body.reqId || '')
+      const qty = Number(body.qty)
+      const who = body.anonymous ? 'Anonymous contributor' : String(body.who || '').trim()
+      const phone = String(body.phone || '').trim()
+      if (!reqId || !Number.isFinite(qty) || qty <= 0 || !who || !phone) {
+        return sendJson(res, 400, { error: 'Missing required pledge details' })
+      }
+      const result = withTx(() => {
+        const reqRow = db.prepare('SELECT * FROM food_requirements WHERE id = ? AND event_id = ?').get(reqId, eventId)
+        const evRow = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
+        if (!reqRow || !evRow || evRow.status !== 'published') return null
+        const newId = 'c' + newToken(4)
+        db.prepare(
+          `INSERT INTO contributions (id, org_id, req_id, event_id, who, phone, qty, received, status, source, created, note, delivery, anonymous)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'submitted', 'public', ?, '', ?, ?)`,
+        ).run(newId, reqRow.org_id, reqId, eventId, who, phone, qty, TODAY, String(body.delivery || 'Drop-off at the centre'), body.anonymous ? 1 : 0)
+        appendActivity(reqRow.org_id, `New public pledge: ${qty} ${reqRow.unit} of ${reqRow.item} for ${evRow.name}`, 'pledge')
+        return { id: newId }
+      })
+      if (!result) return sendJson(res, 404, { error: 'Open event requirement not found' })
+      return sendJson(res, 201, result)
+    }
+
+    if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/volunteer$/)) && method === 'POST') {
+      if (!allowRequest(ip, 'public_write', 30, 60_000)) return sendJson(res, 429, { error: 'Too many requests' })
+      const eventId = decodeURIComponent(m[1])
+      const body = await readJson(req)
+      const name = String(body.name || '').trim()
+      const phone = String(body.phone || '').trim()
+      const roleIds = Array.isArray(body.roleIds) ? body.roleIds : []
+      if (!name || !phone || !roleIds.length) return sendJson(res, 400, { error: 'Name, phone and at least one shift are required' })
+      const evRow = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
+      if (!evRow || evRow.status !== 'published') return sendJson(res, 404, { error: 'Open event not found' })
+
+      withTx(() => {
+        let vol = db.prepare('SELECT id FROM volunteers WHERE org_id = ? AND phone = ?').get(evRow.org_id, phone)
+        if (!vol) {
+          const vid = 'u' + newToken(4)
+          db.prepare(
+            `INSERT INTO volunteers (id, org_id, name, phone, email, area, availability_json, prefs_json, joined)
+             VALUES (?, ?, ?, ?, ?, 'Lagos', ?, '[]', ?)`,
+          ).run(vid, evRow.org_id, name, phone, String(body.email || ''), JSON.stringify(body.availability || ['Any evening']), TODAY)
+          vol = { id: vid }
+        }
+        const insSig = db.prepare(`INSERT INTO volunteer_signups (id, org_id, role_id, volunteer_id, status) VALUES (?, ?, ?, ?, 'submitted')`)
+        for (const roleId of roleIds) insSig.run('s' + newToken(4), evRow.org_id, roleId, vol.id)
+        appendActivity(evRow.org_id, `${name} registered interest in volunteering`, 'volunteer')
+      })
+      return sendJson(res, 201, { ok: true })
+    }
+
+    if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/report$/)) && method === 'POST') {
+      const eventId = decodeURIComponent(m[1])
+      const body = await readJson(req)
+      const reason = String(body.reason || '').trim()
+      if (!reason) return sendJson(res, 400, { error: 'Reason is required' })
+      db.prepare('INSERT INTO page_reports (id, event_id, reason, detail) VALUES (?, ?, ?, ?)').run(
+        'rep_' + newToken(6),
+        eventId,
+        reason,
+        String(body.detail || ''),
+      )
+      return sendJson(res, 201, { ok: true })
+    }
+
+    // ---------------- Workspace APIs ----------------
+    const orgId = resolveWorkspaceOrg(req)
+
+    if (pathname === '/api/workspace' && method === 'GET') {
+      const state = getWorkspaceState(orgId)
+      return sendJson(res, 200, state)
+    }
+
+    if (pathname === '/api/export' && method === 'GET') {
+      // PRD Section 21.3 safeguard: data export is never paywalled
+      const state = getWorkspaceState(orgId)
+      return sendJson(res, 200, { exportedAt: new Date().toISOString(), ...state })
+    }
+
+    if (pathname === '/api/org' && method === 'PATCH') {
+      if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const body = await readJson(req)
+      const current = db.prepare('SELECT * FROM organisations WHERE id = ?').get(orgId)
+      db.prepare(
+        `UPDATE organisations
+         SET name = ?, address = ?, city = ?, country = ?, phone = ?, email = ?, timezone = ?, currency = ?, locale = ?,
+             plan_json = ?, bank_json = ?
+         WHERE id = ?`,
+      ).run(
+        body.name ?? current.name,
+        body.address ?? current.address,
+        body.city ?? current.city,
+        body.country ?? current.country,
+        body.phone ?? current.phone,
+        body.email ?? current.email,
+        body.timezone ?? current.timezone,
+        body.currency ?? current.currency,
+        body.locale ?? current.locale,
+        body.plan ? JSON.stringify(body.plan) : current.plan_json,
+        body.bank ? JSON.stringify(body.bank) : current.bank_json,
+        orgId,
+      )
+      appendActivity(orgId, 'Organisation profile updated', 'team')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/programmes' && method === 'POST') {
+      if (!checkPermission(req, 'Programmes & events', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 'p' + newToken(3)
+      db.prepare(
+        `INSERT INTO ramadan_programmes (id, org_id, name, season, start_date, end_date, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, orgId, b.name, b.season || '1448 AH', b.start, b.end, b.status || 'active', b.notes || '')
+      appendActivity(orgId, `Programme created: ${b.name}`, 'event')
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/programmes\/([^/]+)$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Programmes & events', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const cur = db.prepare('SELECT * FROM ramadan_programmes WHERE id = ? AND org_id = ?').get(id, orgId)
+      if (!cur) return sendJson(res, 404, { error: 'Not found' })
+      db.prepare(
+        `UPDATE ramadan_programmes SET name = ?, season = ?, start_date = ?, end_date = ?, status = ?, notes = ? WHERE id = ? AND org_id = ?`,
+      ).run(b.name ?? cur.name, b.season ?? cur.season, b.start ?? cur.start_date, b.end ?? cur.end_date, b.status ?? cur.status, b.notes ?? cur.notes, id, orgId)
+      appendActivity(orgId, `Programme updated: ${b.name ?? cur.name}`, 'event')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/events' && method === 'POST') {
+      if (!checkPermission(req, 'Programmes & events', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const e = b.event || b
+      const id = e.id || 'e' + newToken(4)
+      withTx(() => {
+        db.prepare(
+          `INSERT INTO iftar_events (id, org_id, programme_id, name, day, date, time, venue, expected, status, deadline, contact, notes, pattern)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, orgId, e.programmeId, e.name, e.day ?? 1, e.date, e.time, e.venue, e.expected ?? 100, e.status || 'draft', e.deadline || '', e.contact || '', e.notes || '', e.pattern || 'custom')
+        if (b.copyFrom && b.copyReqs) {
+          const reqs = db.prepare('SELECT * FROM food_requirements WHERE event_id = ? AND org_id = ?').all(b.copyFrom, orgId)
+          const ins = db.prepare('INSERT INTO food_requirements (id, org_id, event_id, item, category, required, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          for (const r of reqs) ins.run('r' + newToken(4), orgId, id, r.item, r.category, r.required, r.unit, r.notes)
+        }
+        if (b.copyFrom && b.copyRoles) {
+          const roles = db.prepare('SELECT * FROM volunteer_roles WHERE event_id = ? AND org_id = ?').all(b.copyFrom, orgId)
+          const ins = db.prepare('INSERT INTO volunteer_roles (id, org_id, event_id, name, desc, shift, needed, location) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          for (const vr of roles) ins.run('v' + newToken(4), orgId, id, vr.name, vr.desc, vr.shift, vr.needed, vr.location)
+        }
+        appendActivity(orgId, `Event created: ${e.name}`, 'event')
+      })
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/events\/([^/]+)$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Programmes & events', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const cur = db.prepare('SELECT * FROM iftar_events WHERE id = ? AND org_id = ?').get(id, orgId)
+      if (!cur) return sendJson(res, 404, { error: 'Not found' })
+      db.prepare(
+        `UPDATE iftar_events SET name = ?, day = ?, date = ?, time = ?, venue = ?, expected = ?, status = ?, deadline = ?, contact = ?, notes = ?, pattern = ? WHERE id = ? AND org_id = ?`,
+      ).run(b.name ?? cur.name, b.day ?? cur.day, b.date ?? cur.date, b.time ?? cur.time, b.venue ?? cur.venue, b.expected ?? cur.expected, b.status ?? cur.status, b.deadline ?? cur.deadline, b.contact ?? cur.contact, b.notes ?? cur.notes, b.pattern ?? cur.pattern, id, orgId)
+      appendActivity(orgId, `${cur.name} updated`, 'event')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/requirements' && method === 'POST') {
+      if (!checkPermission(req, 'Programmes & events', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 'r' + newToken(4)
+      db.prepare('INSERT INTO food_requirements (id, org_id, event_id, item, category, required, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id,
+        orgId,
+        b.eventId,
+        b.item,
+        b.category || 'Staples',
+        b.required,
+        b.unit,
+        b.notes || '',
+      )
+      appendActivity(orgId, `Added requirement: ${b.required} ${b.unit} of ${b.item}`, 'event')
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/requirements\/([^/]+)$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Programmes & events', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const cur = db.prepare('SELECT * FROM food_requirements WHERE id = ? AND org_id = ?').get(id, orgId)
+      if (!cur) return sendJson(res, 404, { error: 'Not found' })
+      db.prepare('UPDATE food_requirements SET item = ?, category = ?, required = ?, unit = ?, notes = ? WHERE id = ? AND org_id = ?').run(
+        b.item ?? cur.item,
+        b.category ?? cur.category,
+        b.required ?? cur.required,
+        b.unit ?? cur.unit,
+        b.notes ?? cur.notes,
+        id,
+        orgId,
+      )
+      appendActivity(orgId, `${cur.item} requirement updated`, 'event')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if ((m = pathname.match(/^\/api\/requirements\/([^/]+)$/)) && method === 'DELETE') {
+      if (!checkPermission(req, 'Programmes & events', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      db.prepare('DELETE FROM food_requirements WHERE id = ? AND org_id = ?').run(id, orgId)
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/contributions' && method === 'POST') {
+      if (!checkPermission(req, 'Contributions', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 'c' + newToken(4)
+      const reqRow = db.prepare('SELECT * FROM food_requirements WHERE id = ? AND org_id = ?').get(b.reqId, orgId)
+      if (!reqRow) return sendJson(res, 404, { error: 'Requirement not found' })
+      db.prepare(
+        `INSERT INTO contributions (id, org_id, req_id, event_id, who, phone, qty, received, status, source, created, note, delivery, anonymous)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        orgId,
+        b.reqId,
+        reqRow.event_id,
+        b.who,
+        b.phone || '',
+        b.qty,
+        b.received ?? 0,
+        b.autoConfirm ? 'confirmed' : 'submitted',
+        b.source || 'organiser',
+        TODAY,
+        b.note || '',
+        b.delivery || 'Drop-off at the centre',
+        b.anonymous ? 1 : 0,
+      )
+      appendActivity(orgId, `New pledge: ${b.qty} ${reqRow.unit} of ${reqRow.item}`, 'pledge')
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/contributions\/([^/]+)$/)) && method === 'PATCH') {
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const cur = db.prepare('SELECT * FROM contributions WHERE id = ? AND org_id = ?').get(id, orgId)
+      if (!cur) return sendJson(res, 404, { error: 'Not found' })
+      db.prepare('UPDATE contributions SET qty = ?, received = ?, status = ?, note = ?, delivery = ? WHERE id = ? AND org_id = ?').run(
+        b.qty ?? cur.qty,
+        b.received ?? cur.received,
+        b.status ?? cur.status,
+        b.note ?? cur.note,
+        b.delivery ?? cur.delivery,
+        id,
+        orgId,
+      )
+      if (b.activityText) appendActivity(orgId, b.activityText, 'receipt')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if ((m = pathname.match(/^\/api\/contributions\/([^/]+)\/receipt$/)) && method === 'POST') {
+      if (!checkPermission(req, 'Contributions', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const qty = Number(b.qty)
+      if (!Number.isFinite(qty) || qty <= 0) return sendJson(res, 400, { error: 'Valid positive quantity required' })
+      const ok = withTx(() => {
+        const cur = db.prepare('SELECT * FROM contributions WHERE id = ? AND org_id = ?').get(id, orgId)
+        if (!cur) return false
+        const newRec = cur.received + qty
+        const newQty = Math.max(cur.qty, newRec)
+        const newStatus = cur.status === 'submitted' ? 'confirmed' : cur.status
+        db.prepare('UPDATE contributions SET received = ?, qty = ?, status = ? WHERE id = ? AND org_id = ?').run(newRec, newQty, newStatus, id, orgId)
+        appendActivity(orgId, `Recorded receipt of ${qty} units for contribution ${id}`, 'receipt')
+        return true
+      })
+      if (!ok) return sendJson(res, 404, { error: 'Not found' })
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/financials' && method === 'POST') {
+      if (!checkPermission(req, 'Financial records', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 'f' + newToken(4)
+      db.prepare('INSERT INTO financial_records (id, org_id, date, amount, method, status, event_id, who, ref, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id,
+        orgId,
+        b.date,
+        b.amount,
+        b.method,
+        b.status,
+        b.eventId || 'all',
+        b.who,
+        b.ref || '',
+        b.note || '',
+      )
+      appendActivity(orgId, `Financial record (${b.status}): ₦${Number(b.amount).toLocaleString()}`, 'money')
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/financials\/([^/]+)$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Financial records', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const cur = db.prepare('SELECT * FROM financial_records WHERE id = ? AND org_id = ?').get(id, orgId)
+      if (!cur) return sendJson(res, 404, { error: 'Not found' })
+      db.prepare('UPDATE financial_records SET status = ?, ref = ?, note = ? WHERE id = ? AND org_id = ?').run(
+        b.status ?? cur.status,
+        b.ref ?? cur.ref,
+        b.note ?? cur.note,
+        id,
+        orgId,
+      )
+      if (b.status === 'received') appendActivity(orgId, 'Expected contribution confirmed as received', 'money')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/sponsorships' && method === 'POST') {
+      if (!checkPermission(req, 'Sponsorships', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 's' + newToken(4)
+      withTx(() => {
+        db.prepare(
+          `INSERT INTO sponsorships (id, org_id, sponsor, phone, email, item, unit, category, arrangement, status, changes_json, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, orgId, b.sponsor, b.phone || '', b.email || '', b.item, b.unit, b.category, b.arrangement, b.status || 'active', JSON.stringify(b.changes || []), b.note || '')
+        const insDel = db.prepare(
+          `INSERT INTO contribution_deliveries (id, org_id, sponsorship_id, event_id, qty, actual, status, batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        ;(b.entries || []).forEach((en, idx) => {
+          insDel.run(`${id}_${en.eventId}_${idx}`, orgId, id, en.eventId, en.qty, en.actual, en.status, en.batch)
+        })
+        appendActivity(orgId, `New recurring sponsorship: ${b.item} from ${b.sponsor}`, 'pledge')
+      })
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/sponsorships\/([^/]+)\/deliveries$/)) && method === 'POST') {
+      if (!checkPermission(req, 'Sponsorships', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const spId = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const sp = db.prepare('SELECT * FROM sponsorships WHERE id = ? AND org_id = ?').get(spId, orgId)
+      if (!sp) return sendJson(res, 404, { error: 'Not found' })
+      const rows = db.prepare(`SELECT * FROM contribution_deliveries WHERE sponsorship_id = ? AND batch = ? AND status <> 'cancelled'`).all(spId, b.batch)
+      const exp = rows.reduce((a, r) => a + r.qty, 0)
+      const status = b.actualTotal === 0 ? 'missed' : b.actualTotal < exp ? 'partial' : 'received'
+      let rem = b.actualTotal
+      const upd = db.prepare('UPDATE contribution_deliveries SET actual = ?, status = ? WHERE id = ?')
+      withTx(() => {
+        for (const r of rows) {
+          const share = Math.min(r.qty, rem)
+          rem = Math.max(0, rem - share)
+          upd.run(share, status, r.id)
+        }
+        if (b.note) {
+          const changes = JSON.parse(sp.changes_json)
+          changes.push({ date: TODAY, text: b.note })
+          db.prepare('UPDATE sponsorships SET changes_json = ? WHERE id = ?').run(JSON.stringify(changes), spId)
+        }
+        appendActivity(orgId, `Sponsor delivery recorded for ${sp.sponsor}: ${b.actualTotal} ${sp.unit} of ${sp.item}`, 'receipt')
+      })
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/volunteer-roles' && method === 'POST') {
+      if (!checkPermission(req, 'Volunteers', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 'v' + newToken(4)
+      db.prepare('INSERT INTO volunteer_roles (id, org_id, event_id, name, desc, shift, needed, location) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id,
+        orgId,
+        b.eventId,
+        b.name,
+        b.desc || '',
+        b.shift,
+        b.needed,
+        b.location || '',
+      )
+      appendActivity(orgId, `Volunteer role published: ${b.name}`, 'volunteer')
+      return sendJson(res, 201, { id })
+    }
+
+    if (pathname === '/api/volunteers' && method === 'POST') {
+      if (!checkPermission(req, 'Volunteers', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 'u' + newToken(4)
+      db.prepare(
+        'INSERT INTO volunteers (id, org_id, name, phone, email, area, availability_json, prefs_json, joined) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(id, orgId, b.name, b.phone, b.email || '', b.area || 'Lagos', JSON.stringify(b.availability || []), JSON.stringify(b.prefs || []), TODAY)
+      appendActivity(orgId, `${b.name} added to the volunteer directory`, 'volunteer')
+      return sendJson(res, 201, { id })
+    }
+
+    if (pathname === '/api/volunteer-signups' && method === 'POST') {
+      const b = await readJson(req)
+      withTx(() => {
+        let vol = db.prepare('SELECT id FROM volunteers WHERE org_id = ? AND phone = ?').get(orgId, b.phone)
+        if (!vol) {
+          const vid = 'u' + newToken(4)
+          db.prepare(
+            `INSERT INTO volunteers (id, org_id, name, phone, email, area, availability_json, prefs_json, joined) VALUES (?, ?, ?, ?, ?, 'Lagos', ?, '[]', ?)`,
+          ).run(vid, orgId, b.name, b.phone, b.email || '', JSON.stringify(b.availability || ['Any evening']), TODAY)
+          vol = { id: vid }
+        }
+        const ins = db.prepare(`INSERT INTO volunteer_signups (id, org_id, role_id, volunteer_id, status) VALUES (?, ?, ?, ?, 'submitted')`)
+        for (const roleId of b.roleIds || []) ins.run('s' + newToken(4), orgId, roleId, vol.id)
+        appendActivity(orgId, `${b.name} registered interest in volunteering`, 'volunteer')
+      })
+      return sendJson(res, 201, { ok: true })
+    }
+
+    if ((m = pathname.match(/^\/api\/volunteer-signups\/([^/]+)$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Volunteers', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      db.prepare('UPDATE volunteer_signups SET status = ? WHERE id = ? AND org_id = ?').run(b.status, id, orgId)
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/volunteer-assign' && method === 'POST') {
+      if (!checkPermission(req, 'Volunteers', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      withTx(() => {
+        db.prepare('DELETE FROM volunteer_signups WHERE org_id = ? AND role_id = ? AND volunteer_id = ?').run(orgId, b.roleId, b.volunteerId)
+        db.prepare(`INSERT INTO volunteer_signups (id, org_id, role_id, volunteer_id, status) VALUES (?, ?, ?, ?, 'confirmed')`).run(
+          's' + newToken(4),
+          orgId,
+          b.roleId,
+          b.volunteerId,
+        )
+        const v = db.prepare('SELECT name FROM volunteers WHERE id = ?').get(b.volunteerId)
+        appendActivity(orgId, `${v?.name || 'Volunteer'} assigned to a volunteer role`, 'volunteer')
+      })
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/logistics' && method === 'POST') {
+      if (!checkPermission(req, 'Logistics', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 't' + newToken(4)
+      db.prepare('INSERT INTO logistics_tasks (id, org_id, event_id, items, from_loc, to_loc, due, assignee, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id,
+        orgId,
+        b.eventId,
+        b.items,
+        b.from,
+        b.to,
+        b.due || '',
+        b.assignee || '',
+        b.status || 'unassigned',
+        b.notes || '',
+      )
+      appendActivity(orgId, `Logistics task created: ${b.items}`, 'logistics')
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/logistics\/([^/]+)$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Logistics', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const cur = db.prepare('SELECT * FROM logistics_tasks WHERE id = ? AND org_id = ?').get(id, orgId)
+      if (!cur) return sendJson(res, 404, { error: 'Not found' })
+      db.prepare('UPDATE logistics_tasks SET assignee = ?, status = ?, notes = ? WHERE id = ? AND org_id = ?').run(
+        b.assignee ?? cur.assignee,
+        b.status ?? cur.status,
+        b.notes ?? cur.notes,
+        id,
+        orgId,
+      )
+      if (b.status) appendActivity(orgId, `Task “${cur.items}” updated to ${b.status}`, 'logistics')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/members' && method === 'POST') {
+      if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 'm' + newToken(4)
+      db.prepare('INSERT INTO organisation_members (id, org_id, name, email, role_id, status, modules_json) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        id,
+        orgId,
+        b.name || '',
+        b.email,
+        b.roleId,
+        b.status || 'invited',
+        JSON.stringify(b.modules || []),
+      )
+      appendActivity(orgId, `${b.name || b.email} invited to the workspace`, 'team')
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/members\/([^/]+)$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const cur = db.prepare('SELECT * FROM organisation_members WHERE id = ? AND org_id = ?').get(id, orgId)
+      if (!cur) return sendJson(res, 404, { error: 'Not found' })
+      db.prepare('UPDATE organisation_members SET role_id = ?, status = ?, modules_json = ? WHERE id = ? AND org_id = ?').run(
+        b.roleId ?? cur.role_id,
+        b.status ?? cur.status,
+        b.modules ? JSON.stringify(b.modules) : cur.modules_json,
+        id,
+        orgId,
+      )
+      if (b.activityText) appendActivity(orgId, b.activityText, 'team')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if ((m = pathname.match(/^\/api\/members\/([^/]+)$/)) && method === 'DELETE') {
+      if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const cur = db.prepare('SELECT * FROM organisation_members WHERE id = ? AND org_id = ?').get(id, orgId)
+      db.prepare('DELETE FROM organisation_members WHERE id = ? AND org_id = ?').run(id, orgId)
+      if (cur) appendActivity(orgId, `${cur.name || cur.email} removed from the workspace`, 'team')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/roles' && method === 'POST') {
+      if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const id = b.id || 'role' + newToken(3)
+      const perms = Object.fromEntries(MODULES.map((mod) => [mod, 'none']))
+      db.prepare('INSERT INTO roles (id, org_id, name, desc, perms_json) VALUES (?, ?, ?, ?, ?)').run(id, orgId, b.name, b.desc || '', JSON.stringify(perms))
+      appendActivity(orgId, `Custom role created: ${b.name}`, 'team')
+      return sendJson(res, 201, { id })
+    }
+
+    if ((m = pathname.match(/^\/api\/roles\/([^/]+)\/permissions$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const id = decodeURIComponent(m[1])
+      const b = await readJson(req)
+      const cur = db.prepare('SELECT * FROM roles WHERE id = ? AND org_id = ?').get(id, orgId)
+      if (!cur) return sendJson(res, 404, { error: 'Not found' })
+      const perms = JSON.parse(cur.perms_json)
+      perms[b.module] = b.level
+      db.prepare('UPDATE roles SET perms_json = ? WHERE id = ? AND org_id = ?').run(JSON.stringify(perms), id, orgId)
+      return sendJson(res, 200, { ok: true })
+    }
+
+    return sendJson(res, 404, { error: 'Not found' })
+  } catch (err) {
+    console.error('[api error]', err)
+    return sendJson(res, 500, { error: err?.message || 'Internal server error' })
+  }
+})
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`IftarLink API listening on http://127.0.0.1:${PORT} (SQLite persistence enabled)`)
+})

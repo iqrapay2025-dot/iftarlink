@@ -1,0 +1,18 @@
+{
+  "title": "IftarLink — Ramadan Iftar Coordination Platform for Mosques & Muslim Organisations",
+  "description": "Plan 30-night Ramadan iftar programmes, track food pledges, manage sponsors, coordinate volunteers and run delivery logistics in one privacy-first platform.",
+  "language": "en",
+  "icons": {
+    "icon": "/favicon.png?v=2"
+  },
+  "openGraph": {
+    "image": "/img-hero.jpg"
+  },
+  "robots": {
+    "index": true
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
