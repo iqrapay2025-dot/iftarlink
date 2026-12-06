@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { AlertTriangle, CalendarDays, Check, Clock, Copy, Flag, HandHeart, Lock, MapPin, MessageCircle, Phone, ShieldCheck, Users } from 'lucide-react'
-import { Alert, Badge, Button, Checkbox, Coverage, EmptyState, Field, Input, Logo, Modal, Select, Skeleton, Textarea, cn, fmt, useLoading, useToast } from '../components/ui'
+import { AlertTriangle, CalendarDays, Check, Clock, Copy, Flag, HandHeart, Lock, MapPin, Phone, ShieldCheck, Users } from 'lucide-react'
+import { Alert, Badge, Button, Checkbox, Coverage, EmptyState, Field, Input, Logo, Modal, Select, Skeleton, Textarea, WhatsAppIcon, cn, fmt, useLoading, useToast } from '../components/ui'
 import { Link } from '../lib/router'
 import { useStore } from '../lib/store'
 import { syncApi } from '../lib/api'
@@ -32,7 +32,7 @@ function PledgeSheet({ req, onClose }: { req: Requirement; onClose: () => void }
           <p className="text-sm text-muted mt-1 leading-relaxed">You offered <b className="text-ink">{fmt(q)} {req.unit}</b> of {req.item.toLowerCase()}. The organisers will confirm it with you. It counts as <b>pledged</b> until they record that it has arrived.</p></div>
         <div className="flex flex-wrap justify-center gap-2.5">
           <Button variant="secondary" size="sm" to={managePath} onClick={onClose}>Manage or change your pledge</Button>
-          <Button type="button" variant="secondary" size="sm" onClick={() => { navigator.clipboard?.writeText(`https://iftarlink.example${managePath}`); toast('Private link copied') }}><Copy size={14} />Copy private link</Button>
+          <Button type="button" variant="secondary" size="sm" onClick={() => { navigator.clipboard?.writeText(`${typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'}${managePath}`); toast('Private link copied') }}><Copy size={14} />Copy private link</Button>
         </div>
         <p className="text-xs text-muted text-center">We have also kept this private link for you. It is unique to you and expires after Ramadan.</p>
       </Modal>
@@ -122,7 +122,7 @@ export function PublicEvent({ id }: { id: string }) {
   const s = st.eventSummary(e.id)
   const roles = st.vroles.filter((r) => r.eventId === e.id)
   const open = roles.reduce((a, r) => a + st.roleFill(r.id).gap, 0)
-  const url = `https://iftarlink.example/e/${e.id}`
+  const url = `${typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'}/e/${e.id}`
   const text = `Assalamu alaikum. ${st.org.name} is serving iftar on ${fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long' })}. See what is needed and how you can help: ${url}`
   const shown = s.items.slice().sort((a, b) => b.st.stillNeeded / b.r.required - a.st.stillNeeded / a.r.required)
   return (
@@ -188,7 +188,7 @@ export function PublicEvent({ id }: { id: string }) {
 
         <section className="text-center">
           <p className="font-semibold mb-3">Help spread the word</p>
-          <div className="flex flex-wrap gap-2.5 justify-center"><a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`} className="inline-flex items-center gap-2 min-h-12 px-5 sm:px-6 py-2.5 rounded-full bg-[#1f8f4f] hover:bg-[#177a42] text-white text-sm sm:text-base font-semibold"><MessageCircle size={17} />Share on WhatsApp</a>
+          <div className="flex flex-wrap gap-2.5 justify-center"><a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`} className="inline-flex items-center gap-2 min-h-12 px-5 sm:px-6 py-2.5 rounded-full bg-[#1f8f4f] hover:bg-[#177a42] text-white text-sm sm:text-base font-semibold"><WhatsAppIcon size={17} />Share on WhatsApp</a>
             <Button size="lg" variant="secondary" onClick={() => { navigator.clipboard?.writeText(url); toast('Link copied') }}><Copy size={16} />Copy link</Button></div>
         </section>
         <p className="text-xs text-muted text-center leading-relaxed"><Lock size={12} className="inline mr-1" />Your details are only seen by the organisers. Pages never show donor names, phone numbers or amounts.<br />Demonstration page: Al-Huda Islamic Centre and all details are fictional.</p>

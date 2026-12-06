@@ -4,4 +4,4 @@ Disallow: /app/
 Disallow: /signin
 Disallow: /signup
 Disallow: /onboarding
-Sitemap: /sitemap.xml
+Sitemap: https://iftarlink.vercel.app/sitemap.xml

@@ -348,6 +348,10 @@ CREATE POLICY "Public can read basic verified or published org header"
     OR is_org_member(id)
   );
 
+CREATE POLICY "Authenticated users can create an organisation"
+  ON organisations FOR INSERT
+  WITH CHECK (auth.uid() IS NOT NULL);
+
 CREATE POLICY "Members can update own org with settings permission"
   ON organisations FOR UPDATE
   USING (has_module_permission(id, 'Organisation settings', 'manage'));
@@ -356,6 +360,17 @@ CREATE POLICY "Users manage own profile"
   ON profiles FOR ALL
   USING (id = auth.uid())
   WITH CHECK (id = auth.uid());
+
+CREATE POLICY "Users can join as initial organisation owner"
+  ON organisation_members FOR INSERT
+  WITH CHECK (
+    user_id = auth.uid()
+    AND role_key = 'owner'
+    AND NOT EXISTS (
+      SELECT 1 FROM organisation_members existing
+      WHERE existing.organisation_id = organisation_members.organisation_id
+    )
+  );
 
 CREATE POLICY "Org members can read team list"
   ON organisation_members FOR SELECT
@@ -459,3 +474,7 @@ CREATE POLICY "Members read own org notifications and activity logs"
 CREATE POLICY "Members read own org activity logs"
   ON activity_logs FOR SELECT
   USING (is_org_member(organisation_id));
+
+CREATE POLICY "Members insert own org activity logs"
+  ON activity_logs FOR INSERT
+  WITH CHECK (is_org_member(organisation_id));

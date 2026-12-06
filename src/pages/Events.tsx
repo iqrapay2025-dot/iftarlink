@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, MessageCircle, Link2 } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, cn, fmt, useLoading, useToast } from '../components/ui'
+import { ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2 } from 'lucide-react'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, fmt, useLoading, useToast } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { addDays, fmtDate, TODAY, type IftarEvent } from '../lib/data'
@@ -158,7 +158,7 @@ export function EventsPage() {
 /* ---------- Share ---------- */
 export function ShareBox({ event }: { event: IftarEvent }) {
   const toast = useToast()
-  const url = `https://iftarlink.example/e/${event.id}`
+  const url = `${typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'}/e/${event.id}`
   const text = `Assalamu alaikum. Al-Huda Islamic Centre is serving iftar on ${fmtDate(event.date, { weekday: 'long', day: 'numeric', month: 'long' })}. See what is needed and how you can help (food, supplies or volunteering): ${url}`
   const [msg, setMsg] = useState(text)
   return (
@@ -166,7 +166,7 @@ export function ShareBox({ event }: { event: IftarEvent }) {
       <Field label="Public link" required><div className="flex flex-col sm:flex-row gap-2"><Input readOnly value={url} onFocus={(e) => e.target.select()} /><Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(url); toast('Link copied') }}><Copy size={15} />Copy</Button></div></Field>
       <Field label="Message for WhatsApp" required hint="Prefilled and editable. IftarLink does not send messages automatically."><Textarea rows={4} value={msg} onChange={(e) => setMsg(e.target.value)} /></Field>
       <div className="flex flex-wrap gap-2.5">
-        <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(msg)}`} className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-full bg-[#1f8f4f] text-white text-sm font-semibold hover:bg-[#177a42]"><MessageCircle size={16} />Share on WhatsApp</a>
+        <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(msg)}`} className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-full bg-[#1f8f4f] text-white text-sm font-semibold hover:bg-[#177a42]"><WhatsAppIcon size={16} />Share on WhatsApp</a>
         <Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(msg); toast('Message copied') }}><Copy size={15} />Copy message</Button>
         <Button variant="secondary" to={`/e/${event.id}`}><ExternalLink size={15} />Open public page</Button>
       </div>

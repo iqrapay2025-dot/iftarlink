@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Banknote, CalendarDays, Copy, Landmark, Lock, MoreHorizontal, Phone, Plus, MessageCircle, PackageCheck } from 'lucide-react'
-import { Alert, Badge, Button, Card, Checkbox, ConfirmDialog, Coverage, CoverageLegend, EmptyState, Field, Input, Menu, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, Stat, StatusBadge, Table, Tabs, Textarea, cn, fmt, naira, useLoading, useToast } from '../components/ui'
+import { Banknote, CalendarDays, Copy, Landmark, Lock, MoreHorizontal, Phone, Plus, PackageCheck } from 'lucide-react'
+import { Alert, Badge, Button, Card, Checkbox, ConfirmDialog, Coverage, CoverageLegend, EmptyState, Field, Input, Menu, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, Stat, StatusBadge, Table, Tabs, Textarea, WhatsAppIcon, cn, fmt, naira, useLoading, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
 import { fmtDate, TODAY, type Contribution, type Requirement } from '../lib/data'
 
@@ -288,7 +288,7 @@ export function ContributionsTable({ eventId }: { eventId?: string }) {
                 <a href={`tel:${openFresh.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-2 min-h-9 px-3.5 py-1.5 rounded-full bg-white border border-sand-300 text-[13px] font-semibold text-ink hover:bg-ivory-50"><Phone size={14} />Call {openFresh.phone}</a>
                 <Button type="button" variant="secondary" size="sm" onClick={() => { navigator.clipboard?.writeText(openFresh.phone); toast('Contact copied') }}><Copy size={14} />Copy contact</Button>
                 {digits.length >= 7 && (
-                  <a target="_blank" rel="noreferrer" href={`https://wa.me/${digits}?text=${encodeURIComponent(waText)}`} className="inline-flex items-center gap-2 min-h-9 px-3.5 py-1.5 rounded-full bg-[#1f8f4f] text-white text-[13px] font-semibold hover:bg-[#177a42]"><MessageCircle size={14} />WhatsApp</a>
+                  <a target="_blank" rel="noreferrer" href={`https://wa.me/${digits}?text=${encodeURIComponent(waText)}`} className="inline-flex items-center gap-2 min-h-9 px-3.5 py-1.5 rounded-full bg-[#1f8f4f] text-white text-[13px] font-semibold hover:bg-[#177a42]"><WhatsAppIcon size={14} />WhatsApp</a>
                 )}
               </div>
             )}

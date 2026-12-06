@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { CalendarClock, Copy, MessageCircle, Phone, Plus, Repeat, Truck } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, OptionCards, PageHeader, Segmented, Select, Stat, StatusBadge, Textarea, cn, fmt, useToast, useLoading, Skeleton } from '../components/ui'
+import { CalendarClock, Copy, Phone, Plus, Repeat, Truck } from 'lucide-react'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, OptionCards, PageHeader, Segmented, Select, Stat, StatusBadge, Textarea, WhatsAppIcon, cn, fmt, useToast, useLoading, Skeleton } from '../components/ui'
 import { useStore } from '../lib/store'
 import { addDays, fmtDate, TODAY, type Entry, type Sponsorship } from '../lib/data'
 
@@ -156,7 +156,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="flex flex-wrap gap-2">
           <a href={`tel:${sp.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-1.5 min-h-9 px-3.5 py-1.5 rounded-full bg-white border border-sand-300 text-[13px] font-semibold text-ink hover:bg-ivory-50"><Phone size={14} />Call</a>
           <Button type="button" variant="secondary" size="sm" onClick={() => { navigator.clipboard?.writeText(sp.phone); toast('Phone copied') }}><Copy size={14} />Copy phone</Button>
-          {digits.length >= 7 && <a target="_blank" rel="noreferrer" href={`https://wa.me/${digits}`} className="inline-flex items-center gap-1.5 min-h-9 px-3.5 py-1.5 rounded-full bg-[#1f8f4f] text-white text-[13px] font-semibold hover:bg-[#177a42]"><MessageCircle size={14} />WhatsApp</a>}
+          {digits.length >= 7 && <a target="_blank" rel="noreferrer" href={`https://wa.me/${digits}`} className="inline-flex items-center gap-1.5 min-h-9 px-3.5 py-1.5 rounded-full bg-[#1f8f4f] text-white text-[13px] font-semibold hover:bg-[#177a42]"><WhatsAppIcon size={14} />WhatsApp</a>}
         </div>
       )}
       <div className="grid grid-cols-3 gap-2 text-center">

@@ -192,7 +192,7 @@ export function VolunteersPage() {
   return (
     <div>
       <PageHeader title="Volunteers" desc="Publish roles and shifts, take sign-ups from a link, and see where you still need people."
-        actions={<><Button variant="secondary" onClick={() => { navigator.clipboard?.writeText('https://iftarlink.example/e/' + ev + '#volunteer'); toast('Registration link copied') }}><Link2 size={15} />Copy sign-up link</Button><Button onClick={() => setAddV(true)}><UserPlus size={16} />Add volunteer</Button></>} />
+        actions={<><Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(`${typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'}/e/${ev}#volunteer`); toast('Registration link copied') }}><Link2 size={15} />Copy sign-up link</Button><Button onClick={() => setAddV(true)}><UserPlus size={16} />Add volunteer</Button></>} />
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <Stat label="Places needed (upcoming)" value={needed} /><Stat label="Confirmed" value={conf} sub={`${Math.round((conf / needed) * 100)}% of places`} /><Stat label="Awaiting confirmation" value={pend} sub="Needs a decision" /><Stat label="Directory" value={st.volunteers.length} sub="People registered" />
       </div>

@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || ''
 const supabaseKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || ''
+const SITE_URL = typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'
 
 export const isSupabaseEnabled = Boolean(supabaseUrl && supabaseKey)
 
@@ -22,6 +23,7 @@ export async function sbSignUp(name: string, email: string, password: string) {
     password,
     options: {
       data: { full_name: name.trim() },
+      emailRedirectTo: `${SITE_URL}/onboarding`,
     },
   })
 }
@@ -42,6 +44,6 @@ export async function sbSignOut() {
 export async function sbResetPassword(email: string) {
   if (!supabase) return { data: null, error: null }
   return supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-    redirectTo: `${window.location.origin}/signin`,
+    redirectTo: `${SITE_URL}/signin`,
   })
 }

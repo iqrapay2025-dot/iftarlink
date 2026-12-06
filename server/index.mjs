@@ -6,9 +6,16 @@ import { MODULES } from './seed.mjs'
 seedIfEmpty()
 
 const PORT = Number(process.env.API_PORT || 8787)
+const STRICT_AUTH = process.env.IFTARLINK_STRICT_AUTH === '1'
+
+const SEC_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+}
 
 function sendJson(res, status, data, headers = {}) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers })
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...SEC_HEADERS, ...headers })
   res.end(JSON.stringify(data))
 }
 
@@ -52,12 +59,6 @@ function getSession(req) {
     return null
   }
   return row
-}
-
-// Resolves authenticated session org or falls back to seeded demo workspace org
-function resolveWorkspaceOrg(req) {
-  const session = getSession(req)
-  return session?.org_id || getDefaultOrgId()
 }
 
 function checkPermission(req, moduleName, requiredLevel = 'manage') {
@@ -301,14 +302,20 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---------------- Workspace APIs ----------------
-    const orgId = resolveWorkspaceOrg(req)
+    const session = getSession(req)
+    if (STRICT_AUTH && !session) {
+      return sendJson(res, 401, { error: 'Authentication required' })
+    }
+    const orgId = session?.org_id || getDefaultOrgId()
 
     if (pathname === '/api/workspace' && method === 'GET') {
+      if (!checkPermission(req, 'Programmes & events', 'view')) return sendJson(res, 403, { error: 'Forbidden' })
       const state = getWorkspaceState(orgId)
       return sendJson(res, 200, state)
     }
 
     if (pathname === '/api/export' && method === 'GET') {
+      if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
       // PRD Section 21.3 safeguard: data export is never paywalled
       const state = getWorkspaceState(orgId)
       return sendJson(res, 200, { exportedAt: new Date().toISOString(), ...state })
@@ -406,18 +413,22 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/requirements' && method === 'POST') {
       if (!checkPermission(req, 'Programmes & events', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
       const b = await readJson(req)
+      const reqQty = Number(b.required)
+      if (!b.eventId || !String(b.item || '').trim() || !String(b.unit || '').trim() || !Number.isFinite(reqQty) || reqQty <= 0) {
+        return sendJson(res, 400, { error: 'Valid item, unit and positive quantity are required' })
+      }
       const id = b.id || 'r' + newToken(4)
       db.prepare('INSERT INTO food_requirements (id, org_id, event_id, item, category, required, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
         id,
         orgId,
         b.eventId,
-        b.item,
+        String(b.item).trim(),
         b.category || 'Staples',
-        b.required,
-        b.unit,
+        reqQty,
+        String(b.unit).trim(),
         b.notes || '',
       )
-      appendActivity(orgId, `Added requirement: ${b.required} ${b.unit} of ${b.item}`, 'event')
+      appendActivity(orgId, `Added requirement: ${reqQty} ${b.unit} of ${b.item}`, 'event')
       return sendJson(res, 201, { id })
     }
 
@@ -450,6 +461,10 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/contributions' && method === 'POST') {
       if (!checkPermission(req, 'Contributions', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
       const b = await readJson(req)
+      const qty = Number(b.qty)
+      if (!b.reqId || !String(b.who || '').trim() || !Number.isFinite(qty) || qty <= 0) {
+        return sendJson(res, 400, { error: 'Contributor name, requirement and positive quantity are required' })
+      }
       const id = b.id || 'c' + newToken(4)
       const reqRow = db.prepare('SELECT * FROM food_requirements WHERE id = ? AND org_id = ?').get(b.reqId, orgId)
       if (!reqRow) return sendJson(res, 404, { error: 'Requirement not found' })
@@ -461,9 +476,9 @@ const server = http.createServer(async (req, res) => {
         orgId,
         b.reqId,
         reqRow.event_id,
-        b.who,
+        String(b.who).trim(),
         b.phone || '',
-        b.qty,
+        qty,
         b.received ?? 0,
         b.autoConfirm ? 'confirmed' : 'submitted',
         b.source || 'organiser',
@@ -472,11 +487,12 @@ const server = http.createServer(async (req, res) => {
         b.delivery || 'Drop-off at the centre',
         b.anonymous ? 1 : 0,
       )
-      appendActivity(orgId, `New pledge: ${b.qty} ${reqRow.unit} of ${reqRow.item}`, 'pledge')
+      appendActivity(orgId, `New pledge: ${qty} ${reqRow.unit} of ${reqRow.item}`, 'pledge')
       return sendJson(res, 201, { id })
     }
 
     if ((m = pathname.match(/^\/api\/contributions\/([^/]+)$/)) && method === 'PATCH') {
+      if (!checkPermission(req, 'Contributions', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
       const id = decodeURIComponent(m[1])
       const b = await readJson(req)
       const cur = db.prepare('SELECT * FROM contributions WHERE id = ? AND org_id = ?').get(id, orgId)
@@ -517,20 +533,24 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/financials' && method === 'POST') {
       if (!checkPermission(req, 'Financial records', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
       const b = await readJson(req)
+      const amount = Number(b.amount)
+      if (!Number.isFinite(amount) || amount <= 0 || !String(b.who || '').trim() || !['bank', 'cash'].includes(b.method)) {
+        return sendJson(res, 400, { error: 'Valid positive amount, method (bank/cash) and contributor name are required' })
+      }
       const id = b.id || 'f' + newToken(4)
       db.prepare('INSERT INTO financial_records (id, org_id, date, amount, method, status, event_id, who, ref, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
         id,
         orgId,
-        b.date,
-        b.amount,
+        b.date || TODAY,
+        amount,
         b.method,
-        b.status,
+        b.status || 'received',
         b.eventId || 'all',
-        b.who,
+        String(b.who).trim(),
         b.ref || '',
         b.note || '',
       )
-      appendActivity(orgId, `Financial record (${b.status}): ₦${Number(b.amount).toLocaleString()}`, 'money')
+      appendActivity(orgId, `Financial record (${b.status || 'received'}): ₦${amount.toLocaleString()}`, 'money')
       return sendJson(res, 201, { id })
     }
 
@@ -601,15 +621,19 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/volunteer-roles' && method === 'POST') {
       if (!checkPermission(req, 'Volunteers', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
       const b = await readJson(req)
+      const needed = Number(b.needed)
+      if (!b.eventId || !String(b.name || '').trim() || !String(b.shift || '').trim() || !Number.isFinite(needed) || needed < 1) {
+        return sendJson(res, 400, { error: 'Valid role name, shift and positive headcount are required' })
+      }
       const id = b.id || 'v' + newToken(4)
       db.prepare('INSERT INTO volunteer_roles (id, org_id, event_id, name, desc, shift, needed, location) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
         id,
         orgId,
         b.eventId,
-        b.name,
+        String(b.name).trim(),
         b.desc || '',
-        b.shift,
-        b.needed,
+        String(b.shift).trim(),
+        needed,
         b.location || '',
       )
       appendActivity(orgId, `Volunteer role published: ${b.name}`, 'volunteer')
@@ -774,8 +798,10 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { error: 'Not found' })
   } catch (err) {
+    if (err?.message === 'Payload too large') return sendJson(res, 413, { error: 'Payload too large' })
+    if (err?.message === 'Invalid JSON body') return sendJson(res, 400, { error: 'Invalid JSON body' })
     console.error('[api error]', err)
-    return sendJson(res, 500, { error: err?.message || 'Internal server error' })
+    return sendJson(res, 500, { error: 'Internal server error' })
   }
 })
 
