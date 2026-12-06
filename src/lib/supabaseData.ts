@@ -88,7 +88,7 @@ export async function bootstrapOrganisation(patch: Partial<typeof D.ORG>): Promi
     plan_tier: 'free',
     plan_status: 'active',
     verification_status: 'in_review',
-    bank_details: patch.bank || {},
+    bank_details: { ...(patch.bank || {}), ...(patch.logoUrl ? { logoUrl: patch.logoUrl } : {}) },
   })
   if (orgErr) {
     console.warn('[supabase bootstrapOrganisation]', orgErr.message)
@@ -144,6 +144,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     timezone: o.timezone || 'Africa/Lagos',
     currency: o.currency || 'NGN',
     locale: o.locale || 'en-NG',
+    logoUrl: (o.bank_details && typeof o.bank_details === 'object' ? (o.bank_details.logoUrl as string | undefined) : '') || '',
     plan: {
       tier: (o.plan_tier || 'free') as 'free' | 'pro' | 'enterprise',
       status: (o.plan_status || 'active') as 'active' | 'trial' | 'sponsored',
@@ -307,6 +308,16 @@ function logErr(label: string, error: { message: string } | null) {
 
 export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
   if (!supabase || !isUuid(orgId)) return
+  let nextBankDetails: Record<string, unknown> | undefined
+  if (patch.bank !== undefined || patch.logoUrl !== undefined) {
+    const { data: existing } = await supabase.from('organisations').select('bank_details').eq('id', orgId).maybeSingle()
+    const prev = existing?.bank_details && typeof existing.bank_details === 'object' ? (existing.bank_details as Record<string, unknown>) : {}
+    nextBankDetails = {
+      ...prev,
+      ...(patch.bank || {}),
+      ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
+    }
+  }
   const { error } = await supabase
     .from('organisations')
     .update({
@@ -319,7 +330,7 @@ export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
       ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
       ...(patch.currency !== undefined ? { currency: patch.currency } : {}),
       ...(patch.locale !== undefined ? { locale: patch.locale } : {}),
-      ...(patch.bank !== undefined ? { bank_details: patch.bank } : {}),
+      ...(nextBankDetails !== undefined ? { bank_details: nextBankDetails } : {}),
     })
     .eq('id', orgId)
   logErr('updateOrg', error)

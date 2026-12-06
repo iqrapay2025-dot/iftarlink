@@ -1,9 +1,9 @@
-import { useState, type ReactNode, type FormEvent } from 'react'
+import { useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { Plus, Trash2, Check, Upload } from 'lucide-react'
 import { Alert, Button, Checkbox, Field, Input, Logo, Modal, Select, Textarea, cn, OptionCards } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
-import { apiFetch, syncApi } from '../lib/api'
+import { apiFetch, readLogoFile, syncApi } from '../lib/api'
 import { isSupabaseEnabled, sbResetPassword, sbSignIn, sbSignUp } from '../lib/supabase'
 
 function AuthLayout({ title, desc, children, foot }: { title: string; desc: string; children: ReactNode; foot: ReactNode }) {
@@ -217,7 +217,7 @@ export function SignUp() {
 export function Onboarding() {
   const { addMember, addProgramme, programmes, roles, updateOrg } = useStore()
   const [step, setStep] = useState(0)
-  const [org, setOrg] = useState({ name: '', city: '', country: 'Nigeria', address: '', phone: '', email: '', timezone: 'Africa/Lagos', currency: 'NGN' })
+  const [org, setOrg] = useState({ name: '', city: '', country: 'Nigeria', address: '', phone: '', email: '', timezone: 'Africa/Lagos', currency: 'NGN', logoUrl: '' })
   const [err, setErr] = useState<Record<string, string>>({})
   const [invites, setInvites] = useState([{ email: '', roleId: 'lead' }, { email: '', roleId: 'amir' }])
   const [prog, setProg] = useState({ name: 'Ramadan 1448 AH', start: '2027-02-18', end: '2027-03-19', pattern: 'alternate' })
@@ -242,6 +242,7 @@ export function Onboarding() {
         email: org.email.trim(),
         timezone: org.timezone,
         currency: org.currency,
+        logoUrl: org.logoUrl,
       })
     }
     const pname = prog.name.trim()
@@ -289,7 +290,53 @@ export function Onboarding() {
                 <Field label="Timezone" required><Select value={org.timezone} onChange={(e) => setOrg({ ...org, timezone: e.target.value })}><option>Africa/Lagos</option><option>Africa/Accra</option><option>Europe/London</option></Select></Field>
                 <Field label="Currency" required><Select value={org.currency} onChange={(e) => setOrg({ ...org, currency: e.target.value })}><option value="NGN">NGN (₦)</option><option value="GHS">GHS</option><option value="GBP">GBP</option></Select></Field>
               </div>
-              <Field label="Logo"><div className="border border-dashed border-sand-300 rounded-md p-4 flex items-center gap-3 text-sm text-muted"><Upload size={18} />PNG or JPG, up to 2 MB. You can add this later.</div></Field>
+              <Field label="Logo" error={err.logo}>
+                <div className="border border-dashed border-sand-300 rounded-md p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {org.logoUrl ? (
+                      <img src={org.logoUrl} alt="Selected organisation logo" className="size-12 rounded-md object-cover border border-sand-200 bg-white shrink-0" />
+                    ) : (
+                      <span className="size-10 rounded-md bg-ivory-100 text-pine-700 flex items-center justify-center shrink-0"><Upload size={18} /></span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-medium text-ink">{org.logoUrl ? 'Logo selected' : 'Upload organisation logo'}</p>
+                      <p className="text-xs text-muted">PNG, JPG or WebP, up to 2 MB. Optional.</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
+                      <Upload size={14} />
+                      {org.logoUrl ? 'Change' : 'Choose file'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                          const file = e.target.files?.[0]
+                          e.target.value = ''
+                          if (!file) return
+                          try {
+                            const url = await readLogoFile(file)
+                            setOrg((prev) => ({ ...prev, logoUrl: url }))
+                            setErr((prev) => {
+                              const next = { ...prev }
+                              delete next.logo
+                              return next
+                            })
+                          } catch (ex) {
+                            setErr((prev) => ({ ...prev, logo: ex instanceof Error ? ex.message : 'Invalid image file' }))
+                          }
+                        }}
+                      />
+                    </label>
+                    {org.logoUrl && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setOrg((prev) => ({ ...prev, logoUrl: '' }))}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </Field>
               <div className="flex justify-end"><Button size="lg" onClick={next1}>Continue</Button></div>
             </div>
           )}

@@ -8,6 +8,7 @@ export const ORG = {
   city: 'Lagos', country: 'Nigeria',
   phone: '+234 802 555 0142', email: 'ramadan@alhuda-demo.example',
   timezone: 'Africa/Lagos', currency: 'NGN', locale: 'en-NG',
+  logoUrl: '',
   plan: { tier: 'free' as 'free' | 'pro' | 'enterprise', status: 'active' as 'active' | 'trial' | 'sponsored', sponsoredBy: null as string | null },
   verification: 'in_review' as 'unverified' | 'in_review' | 'verified',
   bank: { bank: 'Demo Bank PLC', name: 'Al-Huda Islamic Centre Ramadan Fund', number: '0123456789' },

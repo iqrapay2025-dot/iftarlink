@@ -129,7 +129,7 @@ export function PublicEvent({ id }: { id: string }) {
     <div className="min-h-screen bg-ivory-100 pb-32">
       {Header}
       <div className="bg-pine-900 text-white"><div className="max-w-2xl mx-auto px-4 py-8">
-        <p className="text-sm text-pine-200 flex items-center gap-2 flex-wrap"><span className="size-6 rounded bg-gold-400 text-pine-950 font-display font-bold inline-flex items-center justify-center text-sm">{st.org.name.trim()[0] ?? 'I'}</span><b className="text-white">{st.org.name}</b>
+        <p className="text-sm text-pine-200 flex items-center gap-2 flex-wrap">{st.org.logoUrl ? <img src={st.org.logoUrl} alt={st.org.name} className="size-6 rounded object-cover bg-white shrink-0" /> : <span className="size-6 rounded bg-gold-400 text-pine-950 font-display font-bold inline-flex items-center justify-center text-sm">{st.org.name.trim()[0] ?? 'I'}</span>}<b className="text-white">{st.org.name}</b>
           <Badge tone="gold"><ShieldCheck size={12} />Verification in review</Badge></p>
         <h1 className="text-3xl sm:text-4xl font-semibold text-ivory-50 mt-4 leading-tight">{e.name}</h1>
         <p className="text-pine-100 mt-1">Ramadan 1448 AH · Day {e.day}</p>

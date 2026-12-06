@@ -29,3 +29,27 @@ export function syncApi(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?
     console.warn(`[syncApi ${method} ${path}]`, err?.message || err)
   })
 }
+
+const ALLOWED_LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+const MAX_LOGO_BYTES = 2 * 1024 * 1024
+
+/** Validate and read a PNG/JPG/WebP logo file (up to 2 MB) into a data URL. */
+export function readLogoFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+      reject(new Error('Please upload a PNG, JPG, or WebP image'))
+      return
+    }
+    if (file.size === 0 || file.size > MAX_LOGO_BYTES) {
+      reject(new Error('Image size must be under 2 MB'))
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result)
+      else reject(new Error('Could not read the selected image'))
+    }
+    reader.onerror = () => reject(new Error('Could not read the selected image'))
+    reader.readAsDataURL(file)
+  })
+}

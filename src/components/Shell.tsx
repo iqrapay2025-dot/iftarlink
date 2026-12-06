@@ -75,7 +75,11 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
       ]}
       trigger={
         <div className="px-3 py-2.5 rounded-md bg-white/8 hover:bg-white/12 transition-colors flex items-center gap-2.5 w-full">
-          <span className="size-8 rounded-md bg-gold-400 text-pine-950 font-extrabold flex items-center justify-center shrink-0">{org.name.trim()[0] ?? 'A'}</span>
+          {org.logoUrl ? (
+            <img src={org.logoUrl} alt={org.name} className="size-8 rounded-md object-cover bg-white shrink-0" />
+          ) : (
+            <span className="size-8 rounded-md bg-gold-400 text-pine-950 font-extrabold flex items-center justify-center shrink-0">{org.name.trim()[0] ?? 'A'}</span>
+          )}
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold text-white truncate">{org.name}</span>
             <span className="block text-xs text-pine-200 truncate">{activeProg?.name ?? 'Workspace'}</span>

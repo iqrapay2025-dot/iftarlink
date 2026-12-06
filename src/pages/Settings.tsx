@@ -1,26 +1,61 @@
-import { useState } from 'react'
+import { useState, type ChangeEvent } from 'react'
 import { ArrowRight, BadgeCheck, Check, Circle, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
 import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, cn, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
+import { readLogoFile } from '../lib/api'
 import { MODULES } from '../lib/data'
 
 function Profile() {
   const st = useStore(); const toast = useToast()
-  const [f, setF] = useState({ name: st.org.name, address: st.org.address, phone: st.org.phone, email: st.org.email, country: st.org.country, timezone: st.org.timezone, currency: st.org.currency, locale: st.org.locale, about: 'A community mosque and learning centre serving Surulere and surrounding areas since 1994. (Demonstration text.)', showAddress: true, showPhone: true })
+  const [f, setF] = useState({ name: st.org.name, address: st.org.address, phone: st.org.phone, email: st.org.email, country: st.org.country, timezone: st.org.timezone, currency: st.org.currency, locale: st.org.locale, logoUrl: st.org.logoUrl || '', about: 'A community mosque and learning centre serving Surulere and surrounding areas since 1994. (Demonstration text.)', showAddress: true, showPhone: true })
   const [err, setErr] = useState<Record<string, string>>({})
   const save = () => {
     const n: Record<string, string> = {}
     if (!f.name.trim()) n.name = 'Organisation name is required'
     if (!/^\S+@\S+\.\S+$/.test(f.email)) n.email = 'Enter a valid email address'
     setErr(n); if (Object.keys(n).length) return toast('Please fix the highlighted fields', 'error')
-    st.updateOrg({ name: f.name, address: f.address, phone: f.phone, email: f.email, country: f.country, timezone: f.timezone, currency: f.currency, locale: f.locale }); toast('Organisation profile saved')
+    st.updateOrg({ name: f.name, address: f.address, phone: f.phone, email: f.email, country: f.country, timezone: f.timezone, currency: f.currency, locale: f.locale, logoUrl: f.logoUrl }); toast('Organisation profile saved')
   }
   return (
     <div className="grid lg:grid-cols-3 gap-6">
       <div className="lg:col-span-2 space-y-6">
         <Card><CardHeader title="Organisation profile" desc="Shown on public event pages so contributors know who is asking." />
           <div className="space-y-4">
-            <div className="flex items-center gap-4"><span className="size-16 rounded-lg bg-gold-400 text-pine-950 font-display text-2xl font-bold flex items-center justify-center">{f.name.trim()[0] ?? 'A'}</span><Button type="button" variant="secondary" size="sm" onClick={() => toast('Logo upload is disabled in this demo workspace.')}><Upload size={14} />Upload logo</Button></div>
+            <div className="flex flex-wrap items-center gap-4">
+              {f.logoUrl ? (
+                <img src={f.logoUrl} alt={f.name} className="size-16 rounded-lg object-cover border border-sand-200 bg-white shrink-0" />
+              ) : (
+                <span className="size-16 rounded-lg bg-gold-400 text-pine-950 font-display text-2xl font-bold flex items-center justify-center shrink-0">{f.name.trim()[0] ?? 'A'}</span>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
+                  <Upload size={14} />
+                  {f.logoUrl ? 'Change logo' : 'Upload logo'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (!file) return
+                      try {
+                        const url = await readLogoFile(file)
+                        setF((prev) => ({ ...prev, logoUrl: url }))
+                        toast('Logo uploaded — click Save changes to keep it')
+                      } catch (ex) {
+                        toast(ex instanceof Error ? ex.message : 'Invalid image file', 'error')
+                      }
+                    }}
+                  />
+                </label>
+                {f.logoUrl && (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setF((prev) => ({ ...prev, logoUrl: '' }))}>
+                    Remove
+                  </Button>
+                )}
+              </div>
+            </div>
             <Field label="Organisation name" required error={err.name}><Input value={f.name} invalid={!!err.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
             <Field label="About" hint="Two or three sentences for first-time visitors."><Textarea value={f.about} onChange={(e) => setF({ ...f, about: e.target.value })} /></Field>
             <Field label="Address" required><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
