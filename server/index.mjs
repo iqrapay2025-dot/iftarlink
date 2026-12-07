@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
 import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
-import { isEmailConfigured, sendCommitteeInviteEmail, sendFinancialNotificationEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
+import { isEmailConfigured, sendCommitteeInviteEmail, sendFinancialNotificationEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
 import { MODULES } from './seed.mjs'
 
 seedIfEmpty()
@@ -78,6 +78,20 @@ function checkPermission(req, moduleName, requiredLevel = 'manage') {
   const level = perms[moduleName] || 'none'
   if (requiredLevel === 'view') return level === 'view' || level === 'manage'
   return level === 'manage'
+}
+
+function isPlatformAdmin(req) {
+  const adminKey = String(process.env.ADMIN_ACCESS_KEY || '').trim()
+  if (adminKey && String(req.headers['x-admin-key'] || '') === adminKey) return true
+
+  const rawEmails = String(process.env.ADMIN_EMAILS || '').trim()
+  if (rawEmails) {
+    const allowed = rawEmails.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+    const session = getSession(req)
+    return Boolean(session?.email && allowed.includes(session.email.toLowerCase()))
+  }
+
+  return !STRICT_AUTH
 }
 
 const server = http.createServer(async (req, res) => {
@@ -338,6 +352,131 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { ok: true })
     }
 
+    // ---------------- Platform Admin APIs ----------------
+    if (pathname.startsWith('/api/admin/')) {
+      if (!isPlatformAdmin(req)) {
+        return sendJson(res, 403, { error: 'Admin access required' })
+      }
+
+      if (pathname === '/api/admin/overview' && method === 'GET') {
+        const orgRows = db.prepare('SELECT * FROM organisations ORDER BY created_at DESC').all()
+        const organisations = orgRows.map((o) => {
+          const evCount = db.prepare('SELECT COUNT(*) AS count FROM iftar_events WHERE org_id = ?').get(o.id)?.count || 0
+          const pledgeCount = db.prepare('SELECT COUNT(*) AS count FROM contributions WHERE org_id = ?').get(o.id)?.count || 0
+          let bank = {}
+          try {
+            bank = JSON.parse(o.bank_json || '{}')
+          } catch {
+            bank = {}
+          }
+          return {
+            id: o.id,
+            name: o.name,
+            slug: o.slug,
+            address: o.address,
+            city: o.city,
+            country: o.country,
+            phone: o.phone,
+            email: o.email,
+            verification: o.verification,
+            bank,
+            eventCount: evCount,
+            pledgeCount,
+            createdAt: o.created_at,
+          }
+        })
+
+        const reports = db
+          .prepare(
+            `SELECT r.id, r.event_id, r.reason, r.detail, r.created_at, e.name AS event_name, e.status AS event_status, o.name AS org_name
+             FROM page_reports r
+             LEFT JOIN iftar_events e ON e.id = r.event_id
+             LEFT JOIN organisations o ON o.id = e.org_id
+             ORDER BY r.created_at DESC`,
+          )
+          .all()
+
+        const events = db
+          .prepare(
+            `SELECT e.id, e.name, e.date, e.status, e.venue, e.expected, o.name AS org_name, o.verification AS org_verification
+             FROM iftar_events e
+             LEFT JOIN organisations o ON o.id = e.org_id
+             ORDER BY e.date DESC`,
+          )
+          .all()
+
+        const stats = {
+          pendingReview: organisations.filter((o) => o.verification === 'in_review').length,
+          verifiedOrgs: organisations.filter((o) => o.verification === 'verified').length,
+          publishedEvents: events.filter((e) => e.status === 'published').length,
+          openReports: reports.length,
+        }
+
+        return sendJson(res, 200, {
+          stats,
+          organisations,
+          reports,
+          events,
+          adminProtected: Boolean(process.env.ADMIN_EMAILS || process.env.ADMIN_ACCESS_KEY),
+        })
+      }
+
+      if ((m = pathname.match(/^\/api\/admin\/organisations\/([^/]+)\/verification$/)) && method === 'POST') {
+        const targetOrgId = decodeURIComponent(m[1])
+        const b = await readJson(req)
+        const nextStatus = String(b.status || '')
+        if (!['verified', 'unverified', 'in_review'].includes(nextStatus)) {
+          return sendJson(res, 400, { error: 'Status must be verified, unverified, or in_review' })
+        }
+        const cur = db.prepare('SELECT id, name, email FROM organisations WHERE id = ?').get(targetOrgId)
+        if (!cur) return sendJson(res, 404, { error: 'Organisation not found' })
+
+        db.prepare('UPDATE organisations SET verification = ? WHERE id = ?').run(nextStatus, targetOrgId)
+        const reason = String(b.reason || '').trim()
+        appendActivity(
+          targetOrgId,
+          nextStatus === 'verified'
+            ? 'Organisation verified by IftarLink platform review'
+            : nextStatus === 'unverified'
+              ? `Verification update requested${reason ? `: ${reason}` : ''}`
+              : 'Verification status moved back to In Review',
+          'team',
+        )
+
+        let emailSent = false
+        if (nextStatus === 'verified' || nextStatus === 'unverified') {
+          const emailRes = await sendVerificationDecisionEmail({
+            toEmail: cur.email,
+            orgName: cur.name,
+            decision: nextStatus,
+            reason,
+            appUrl: String(b.appUrl || getRequestOrigin(req)),
+          })
+          emailSent = emailRes.sent
+        }
+
+        return sendJson(res, 200, { ok: true, id: targetOrgId, verification: nextStatus, emailSent })
+      }
+
+      if ((m = pathname.match(/^\/api\/admin\/events\/([^/]+)\/unpublish$/)) && method === 'POST') {
+        const eventId = decodeURIComponent(m[1])
+        const cur = db.prepare('SELECT id, org_id, name FROM iftar_events WHERE id = ?').get(eventId)
+        if (!cur) return sendJson(res, 404, { error: 'Event not found' })
+        db.prepare(`UPDATE iftar_events SET status = 'draft' WHERE id = ?`).run(eventId)
+        appendActivity(cur.org_id, `Event “${cur.name}” unpublished by platform moderation`, 'event')
+        return sendJson(res, 200, { ok: true, id: eventId })
+      }
+
+      if ((m = pathname.match(/^\/api\/admin\/reports\/([^/]+)$/)) && method === 'DELETE') {
+        const reportId = decodeURIComponent(m[1])
+        const resDel = db.prepare('DELETE FROM page_reports WHERE id = ?').run(reportId)
+        if (!resDel.changes) return sendJson(res, 404, { error: 'Report not found' })
+        return sendJson(res, 200, { ok: true })
+      }
+
+      return sendJson(res, 404, { error: 'Admin endpoint not found' })
+    }
+
     // ---------------- Workspace APIs ----------------
     const session = getSession(req)
     if (STRICT_AUTH && !session) {
@@ -362,10 +501,11 @@ const server = http.createServer(async (req, res) => {
       if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
       const body = await readJson(req)
       const current = db.prepare('SELECT * FROM organisations WHERE id = ?').get(orgId)
+      const nextVerification = body.verification === 'in_review' ? 'in_review' : current.verification
       db.prepare(
         `UPDATE organisations
          SET name = ?, address = ?, city = ?, country = ?, phone = ?, email = ?, timezone = ?, currency = ?, locale = ?,
-             plan_json = ?, bank_json = ?
+             plan_json = ?, bank_json = ?, verification = ?
          WHERE id = ?`,
       ).run(
         body.name ?? current.name,
@@ -379,6 +519,7 @@ const server = http.createServer(async (req, res) => {
         body.locale ?? current.locale,
         body.plan ? JSON.stringify(body.plan) : current.plan_json,
         body.bank ? JSON.stringify(body.bank) : current.bank_json,
+        nextVerification,
         orgId,
       )
       appendActivity(orgId, 'Organisation profile updated', 'team')

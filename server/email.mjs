@@ -425,3 +425,54 @@ export async function sendPasswordResetEmail({ toEmail, appUrl }) {
     text: `Assalamu alaikum,\n\nWe received a request to reset the password for ${toEmail}.${link ? `\nOpen IftarLink: ${link}` : ''}\nIf you did not request this, you can safely ignore this email.`,
   })
 }
+
+export async function sendVerificationDecisionEmail({ toEmail, orgName, decision, reason, appUrl }) {
+  const org = orgName || 'your organisation'
+  const link = appUrl || ''
+  const approved = decision === 'verified'
+
+  return sendBrevoEmail({
+    to: [{ email: toEmail, name: org }],
+    subject: approved
+      ? `${org} is now verified on IftarLink`
+      : `Update on ${org}'s IftarLink verification request`,
+    html: emailLayout({
+      badge: approved ? 'Verified' : 'Action Needed',
+      title: approved ? 'Your organisation is now verified' : 'Verification requires an update',
+      preheader: approved
+        ? `${org} has passed verification and your Verified badge is now live.`
+        : `Please review feedback on ${org}'s verification request.`,
+      appUrl: link,
+      footerNote: approved
+        ? 'Your Verified badge is now shown on all published iftar pages.'
+        : 'Update your details in Organisation Settings → Verification and re-submit for review.',
+      bodyHtml: approved
+        ? `
+          <p style="margin:0 0 14px;">Assalamu alaikum ${esc(org)},</p>
+          <p style="margin:0 0 14px;color:#4b5a52;">
+            Your verification documents and official details for <strong style="color:#0d1f19;">${esc(org)}</strong> have been reviewed and approved. Your public iftar pages now display the <strong style="color:#17714a;">Verified Organisation</strong> badge so contributors can donate with confidence.
+          </p>
+          ${detailTable([
+            ['Organisation', org],
+            ['Status', 'Verified'],
+          ])}
+          ${ctaButton('Open Your Workspace', link)}
+        `
+        : `
+          <p style="margin:0 0 14px;">Assalamu alaikum ${esc(org)},</p>
+          <p style="margin:0 0 14px;color:#4b5a52;">
+            We reviewed your verification request for <strong style="color:#0d1f19;">${esc(org)}</strong> and need additional details before granting the Verified badge.
+          </p>
+          ${detailTable([
+            ['Organisation', org],
+            ['Status', 'Needs update'],
+            ['Reviewer notes', reason || 'Please confirm your official mosque/organisation address, bank account name matching your organisation, and contact person.'],
+          ])}
+          ${ctaButton('Update Verification Details', link)}
+        `,
+    }),
+    text: approved
+      ? `Assalamu alaikum ${org},\n\nYour organisation has been verified on IftarLink. Your Verified badge is now live on public iftar pages.${link ? `\nOpen workspace: ${link}` : ''}`
+      : `Assalamu alaikum ${org},\n\nYour IftarLink verification request needs an update.${reason ? `\nReviewer notes: ${reason}` : ''}${link ? `\nUpdate details: ${link}` : ''}`,
+  })
+}

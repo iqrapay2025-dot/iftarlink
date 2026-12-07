@@ -18,6 +18,7 @@ import { VolunteersPage } from './pages/Volunteers'
 import { LogisticsPage } from './pages/Logistics'
 import { SettingsPage } from './pages/Settings'
 import { ManagePledge, PublicEvent } from './pages/PublicEvent'
+import { AdminPage } from './pages/Admin'
 
 function Routes({ path }: { path: string }) {
   let m: Record<string, string> | null
@@ -27,6 +28,7 @@ function Routes({ path }: { path: string }) {
   if (path === '/signin') return wrap(<SignIn />)
   if (path === '/signup') return wrap(<SignUp />)
   if (path === '/onboarding') return wrap(<Onboarding />)
+  if (path === '/admin') return wrap(<AdminPage />)
   if ((m = match('/e/:id', path))) return wrap(<PublicEvent id={m.id} />)
   if ((m = match('/e/:id/manage/:cid', path))) return wrap(<ManagePledge eventId={m.id} cid={m.cid} />)
   if (path.startsWith('/app')) {
@@ -119,6 +121,11 @@ const ROUTE_SEO: Record<string, SeoConfig> = {
   '/onboarding': {
     title: 'Set up your organisation | IftarLink',
     description: 'Configure your organisation profile, verification details and Ramadan programme in IftarLink.',
+    indexable: false,
+  },
+  '/admin': {
+    title: 'Platform Admin | IftarLink',
+    description: 'Review organisation verification requests and moderate reported public iftar pages.',
     indexable: false,
   },
 }
