@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2 } from 'lucide-react'
+import { useMemo, useState, type ChangeEvent } from 'react'
+import { ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2, Upload } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, fmt, useLoading, useToast } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
+import { readLogoFile } from '../lib/api'
+import { checkAccountNameMatch } from '../lib/trust'
 import { addDays, fmtDate, TODAY, type IftarEvent } from '../lib/data'
 import { ContributionsTable, RequirementsPanel } from './Contributions'
 import { EventRoles } from './Volunteers'
@@ -83,9 +85,11 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
     deadline: dup ? '' : event?.deadline ?? '',
     contact: event?.contact ?? defaultContact,
     notes: event?.notes ?? '',
+    flyerUrl: dup ? (event?.flyerUrl || '') : event?.flyerUrl ?? '',
     copyReq: true,
     copyRoles: true,
   })
+  const [bank, setBank] = useState({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
   const [err, setErr] = useState<Record<string, string>>({})
   const [confirmDate, setConfirmDate] = useState(false)
   const pledgeCount = mode === 'edit' && event ? st.contributions.filter((c) => c.eventId === event.id && c.status !== 'withdrawn').length : 0
@@ -107,7 +111,18 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
   }
   const doSave = () => {
     const resolvedDeadline = deadlineMode === 'open' ? '' : deadlineMode === 'mid' ? midVal : deadlineMode === 'end' ? endVal : f.deadline
-    const base = { name: f.name.trim(), date: f.date, time: f.time.trim(), venue: f.venue.trim(), expected: Number(f.expected), deadline: resolvedDeadline, contact: f.contact.trim(), notes: f.notes, status: (f.publish ? 'published' : 'draft') as IftarEvent['status'] }
+    const bankChanged =
+      bank.bank.trim() !== (st.org.bank.bank || '').trim() ||
+      bank.name.trim() !== (st.org.bank.name || '').trim() ||
+      bank.number.trim() !== (st.org.bank.number || '').trim()
+    if (bankChanged && (bank.bank.trim() || bank.name.trim() || bank.number.trim())) {
+      const resetVerify = st.org.verification === 'verified' && bank.number.trim() !== (st.org.bank.number || '').trim()
+      st.updateOrg({
+        bank: { bank: bank.bank.trim(), name: bank.name.trim(), number: bank.number.trim() },
+        ...(resetVerify ? { verification: 'in_review' as const } : {}),
+      })
+    }
+    const base = { name: f.name.trim(), date: f.date, time: f.time.trim(), venue: f.venue.trim(), expected: Number(f.expected), deadline: resolvedDeadline, contact: f.contact.trim(), notes: f.notes, flyerUrl: f.flyerUrl, status: (f.publish ? 'published' : 'draft') as IftarEvent['status'] }
     if (mode === 'edit' && event) { const a = st.updateEvent(event.id, base); toast(a ? `Event updated. ${a} pledges flagged for review.` : 'Event updated'); onDone(event.id) }
     else {
       const startRef = selectedProg?.start || f.date
@@ -166,6 +181,60 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
         </Field>
       </div>
       <Field label="Organiser contact on the public page" required hint="The official person or number contributors should call."><Input value={f.contact} placeholder="e.g. Coordinator name · +234 80x xxx xxxx" onChange={(e) => setF((prev) => ({ ...prev, contact: e.target.value }))} /></Field>
+      <div className="rounded-lg border border-sand-200 bg-ivory-50 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold text-ink">Receiving bank account details</p>
+            <p className="text-xs text-muted">Shown on the public page for monetary donations. Saved to your organisation profile.</p>
+          </div>
+          {bank.name.trim() && (() => {
+            const match = checkAccountNameMatch(st.org.name, bank.name)
+            return <Badge tone={match.status === 'match' ? 'green' : 'gold'}>{match.status === 'match' ? 'Name matches org' : 'Check account name'}</Badge>
+          })()}
+        </div>
+        <div className="grid sm:grid-cols-3 gap-3">
+          <Field label="Bank name" hideOptional><Input value={bank.bank} placeholder="e.g. Zenith Bank" onChange={(e) => setBank((prev) => ({ ...prev, bank: e.target.value }))} /></Field>
+          <Field label="Account number" hideOptional><Input value={bank.number} placeholder="10-digit account no." onChange={(e) => setBank((prev) => ({ ...prev, number: e.target.value }))} /></Field>
+          <Field label="Account name" hideOptional><Input value={bank.name} placeholder="Organisation account name" onChange={(e) => setBank((prev) => ({ ...prev, name: e.target.value }))} /></Field>
+        </div>
+      </div>
+      <Field label="Donation flyer (optional)" hideOptional hint="Upload an official event or appeal flyer (PNG, JPG or WebP up to 2 MB). Shown on the public page and reviewed by admins.">
+        <div className="space-y-2.5">
+          {f.flyerUrl && (
+            <div className="rounded-lg border border-sand-200 bg-ivory-50 p-2 inline-block">
+              <img src={f.flyerUrl} alt="Event donation flyer" className="max-h-44 w-auto rounded object-contain" />
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
+              <Upload size={14} />
+              {f.flyerUrl ? 'Replace flyer' : 'Upload flyer'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!file) return
+                  try {
+                    const url = await readLogoFile(file)
+                    setF((prev) => ({ ...prev, flyerUrl: url }))
+                    toast('Flyer attached')
+                  } catch (ex) {
+                    toast(ex instanceof Error ? ex.message : 'Invalid flyer image', 'error')
+                  }
+                }}
+              />
+            </label>
+            {f.flyerUrl && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setF((prev) => ({ ...prev, flyerUrl: '' }))}>
+                Remove flyer
+              </Button>
+            )}
+          </div>
+        </div>
+      </Field>
       <Field label="Notes" hideOptional hint="Internal notes are never shown publicly."><Textarea value={f.notes} placeholder="Optional internal planning notes for the committee" onChange={(e) => setF((prev) => ({ ...prev, notes: e.target.value }))} /></Field>
       <Toggle checked={f.publish} onChange={(v) => setF((prev) => ({ ...prev, publish: v }))} label="Make this event public" desc="Publishes a shareable page. You can switch it back to private at any time." />
       {dup && (
@@ -286,6 +355,12 @@ export function EventDetail({ id }: { id: string }) {
               })}
             </dl>
             {e.notes && <p className="mt-4 text-sm bg-ivory-100 rounded-md p-3"><b>Internal note:</b> {e.notes}</p>}
+            {(e.flyerUrl || st.org.flyerUrl) && (
+              <div className="mt-4 pt-4 border-t border-sand-200">
+                <p className="text-xs font-semibold text-muted mb-2">Donation flyer</p>
+                <img src={e.flyerUrl || st.org.flyerUrl} alt={`${e.name} flyer`} className="max-h-52 w-full object-contain rounded-md border border-sand-200 bg-ivory-50" />
+              </div>
+            )}
           </Card>
         </div>
       )}

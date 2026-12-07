@@ -1,4 +1,5 @@
 // All data in this file is DEMONSTRATION data. Al-Huda Islamic Centre and every person listed are fictional.
+import { EMPTY_VERIFICATION_PROOF, type VerificationProof } from './trust'
 
 export const TODAY = '2027-03-01'
 export const ORG = {
@@ -9,6 +10,9 @@ export const ORG = {
   phone: '+234 802 555 0142', email: 'ramadan@alhuda-demo.example',
   timezone: 'Africa/Lagos', currency: 'NGN', locale: 'en-NG',
   logoUrl: '',
+  flyerUrl: '',
+  eventFlyers: {} as Record<string, string>,
+  verificationProof: { ...EMPTY_VERIFICATION_PROOF } as VerificationProof,
   plan: { tier: 'free' as 'free' | 'pro' | 'enterprise', status: 'active' as 'active' | 'trial' | 'sponsored', sponsoredBy: null as string | null },
   verification: 'in_review' as 'unverified' | 'in_review' | 'verified',
   bank: { bank: 'Demo Bank PLC', name: 'Al-Huda Islamic Centre Ramadan Fund', number: '0123456789' },
@@ -21,7 +25,7 @@ export interface Programme { id: string; name: string; season: string; start: st
 export interface IftarEvent {
   id: string; programmeId: string; name: string; day: number; date: string; time: string; venue: string
   expected: number; status: 'published' | 'draft' | 'completed'; deadline: string; contact: string; notes: string
-  pattern: 'alternate' | 'daily' | 'selected' | 'custom'
+  pattern: 'alternate' | 'daily' | 'selected' | 'custom'; flyerUrl?: string
 }
 export interface Requirement { id: string; eventId: string; item: string; category: string; required: number; unit: string; notes: string }
 export interface Contribution {

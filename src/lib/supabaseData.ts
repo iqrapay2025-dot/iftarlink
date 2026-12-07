@@ -88,7 +88,13 @@ export async function bootstrapOrganisation(patch: Partial<typeof D.ORG>): Promi
     plan_tier: 'free',
     plan_status: 'active',
     verification_status: 'in_review',
-    bank_details: { ...(patch.bank || {}), ...(patch.logoUrl ? { logoUrl: patch.logoUrl } : {}) },
+    bank_details: {
+      ...(patch.bank || {}),
+      ...(patch.logoUrl ? { logoUrl: patch.logoUrl } : {}),
+      ...(patch.flyerUrl ? { flyerUrl: patch.flyerUrl } : {}),
+      ...(patch.eventFlyers ? { eventFlyers: patch.eventFlyers } : {}),
+      ...(patch.verificationProof ? { verificationProof: patch.verificationProof } : {}),
+    },
   })
   if (orgErr) {
     console.warn('[supabase bootstrapOrganisation]', orgErr.message)
@@ -133,6 +139,10 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
   if (!orgRes.data) return null
   const o = orgRes.data
 
+  const bd = o.bank_details && typeof o.bank_details === 'object' ? (o.bank_details as Record<string, unknown>) : {}
+  const eventFlyers = (bd.eventFlyers && typeof bd.eventFlyers === 'object' ? bd.eventFlyers : {}) as Record<string, string>
+  const vp = (bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}) as Partial<typeof D.ORG.verificationProof>
+
   const org: typeof D.ORG = {
     name: o.name,
     slug: o.slug,
@@ -144,14 +154,17 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     timezone: o.timezone || 'Africa/Lagos',
     currency: o.currency || 'NGN',
     locale: o.locale || 'en-NG',
-    logoUrl: (o.bank_details && typeof o.bank_details === 'object' ? (o.bank_details.logoUrl as string | undefined) : '') || '',
+    logoUrl: (bd.logoUrl as string | undefined) || '',
+    flyerUrl: (bd.flyerUrl as string | undefined) || '',
+    eventFlyers,
+    verificationProof: { ...D.ORG.verificationProof, ...vp },
     plan: {
       tier: (o.plan_tier || 'free') as 'free' | 'pro' | 'enterprise',
       status: (o.plan_status || 'active') as 'active' | 'trial' | 'sponsored',
       sponsoredBy: o.sponsored_by || null,
     },
     verification: (o.verification_status || 'in_review') as 'unverified' | 'in_review' | 'verified',
-    bank: o.bank_details && typeof o.bank_details === 'object' ? { bank: o.bank_details.bank || '', name: o.bank_details.name || '', number: o.bank_details.number || '' } : D.ORG.bank,
+    bank: { bank: (bd.bank as string | undefined) || '', name: (bd.name as string | undefined) || '', number: (bd.number as string | undefined) || '' },
   }
 
   const programmes: D.Programme[] = (progRes.data || []).map((p) => ({
@@ -178,6 +191,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     contact: e.contact || '',
     notes: e.notes || '',
     pattern: e.pattern || 'alternate',
+    flyerUrl: eventFlyers[e.id] || '',
   }))
 
   const requirements: D.Requirement[] = (reqRes.data || []).map((r) => ({
@@ -309,13 +323,23 @@ function logErr(label: string, error: { message: string } | null) {
 export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
   if (!supabase || !isUuid(orgId)) return
   let nextBankDetails: Record<string, unknown> | undefined
-  if (patch.bank !== undefined || patch.logoUrl !== undefined) {
+  if (
+    patch.bank !== undefined ||
+    patch.logoUrl !== undefined ||
+    patch.flyerUrl !== undefined ||
+    patch.eventFlyers !== undefined ||
+    patch.verificationProof !== undefined
+  ) {
     const { data: existing } = await supabase.from('organisations').select('bank_details').eq('id', orgId).maybeSingle()
     const prev = existing?.bank_details && typeof existing.bank_details === 'object' ? (existing.bank_details as Record<string, unknown>) : {}
+    const prevFlyers = prev.eventFlyers && typeof prev.eventFlyers === 'object' ? (prev.eventFlyers as Record<string, string>) : {}
     nextBankDetails = {
       ...prev,
       ...(patch.bank || {}),
       ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
+      ...(patch.flyerUrl !== undefined ? { flyerUrl: patch.flyerUrl } : {}),
+      ...(patch.eventFlyers !== undefined ? { eventFlyers: { ...prevFlyers, ...patch.eventFlyers } } : {}),
+      ...(patch.verificationProof !== undefined ? { verificationProof: patch.verificationProof } : {}),
     }
   }
   const { error } = await supabase
@@ -330,6 +354,7 @@ export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
       ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
       ...(patch.currency !== undefined ? { currency: patch.currency } : {}),
       ...(patch.locale !== undefined ? { locale: patch.locale } : {}),
+      ...(patch.verification === 'in_review' ? { verification_status: 'in_review' } : {}),
       ...(nextBankDetails !== undefined ? { bank_details: nextBankDetails } : {}),
     })
     .eq('id', orgId)

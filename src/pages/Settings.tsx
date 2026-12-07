@@ -2,19 +2,29 @@ import { useState, type ChangeEvent } from 'react'
 import { ArrowRight, BadgeCheck, Check, Circle, Copy, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
 import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
-import { readLogoFile } from '../lib/api'
+import { readLogoFile, syncApi } from '../lib/api'
 import { MODULES } from '../lib/data'
+import { checkAccountNameMatch } from '../lib/trust'
 
 function Profile() {
   const st = useStore(); const toast = useToast()
-  const [f, setF] = useState({ name: st.org.name, address: st.org.address, phone: st.org.phone, email: st.org.email, country: st.org.country, timezone: st.org.timezone, currency: st.org.currency, locale: st.org.locale, logoUrl: st.org.logoUrl || '', about: '', showAddress: true, showPhone: true })
+  const [f, setF] = useState({ name: st.org.name, address: st.org.address, phone: st.org.phone, email: st.org.email, country: st.org.country, timezone: st.org.timezone, currency: st.org.currency, locale: st.org.locale, logoUrl: st.org.logoUrl || '', flyerUrl: st.org.flyerUrl || '', about: '', showAddress: true, showPhone: true })
+  const [bank, setBank] = useState({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
   const [err, setErr] = useState<Record<string, string>>({})
+  const nameMatch = checkAccountNameMatch(f.name, bank.name)
   const save = () => {
     const n: Record<string, string> = {}
     if (!f.name.trim()) n.name = 'Organisation name is required'
     if (!/^\S+@\S+\.\S+$/.test(f.email)) n.email = 'Enter a valid email address'
     setErr(n); if (Object.keys(n).length) return toast('Please fix the highlighted fields', 'error')
-    st.updateOrg({ name: f.name, address: f.address, phone: f.phone, email: f.email, country: f.country, timezone: f.timezone, currency: f.currency, locale: f.locale, logoUrl: f.logoUrl }); toast('Organisation profile saved')
+    const numberChanged = bank.number.trim() && bank.number.trim() !== st.org.bank.number.trim()
+    const resetVerify = st.org.verification === 'verified' && Boolean(numberChanged)
+    st.updateOrg({
+      name: f.name, address: f.address, phone: f.phone, email: f.email, country: f.country, timezone: f.timezone, currency: f.currency, locale: f.locale, logoUrl: f.logoUrl, flyerUrl: f.flyerUrl,
+      bank: { bank: bank.bank.trim(), name: bank.name.trim(), number: bank.number.trim() },
+      ...(resetVerify ? { verification: 'in_review' as const } : {}),
+    })
+    toast(resetVerify ? 'Saved — verification reset to In Review because account number changed' : 'Organisation profile, flyer & bank details saved')
   }
   return (
     <div className="grid lg:grid-cols-3 gap-6">
@@ -68,6 +78,58 @@ function Profile() {
             <Field label="Locale" required><Select value={f.locale} onChange={(e) => setF({ ...f, locale: e.target.value })}><option value="en-NG">en-NG (English · Nigeria)</option><option value="en-GH">en-GH (English · Ghana)</option><option value="en-GB">en-GB (English · UK)</option></Select></Field>
             <Field label="Timezone" required><Select value={f.timezone} onChange={(e) => setF({ ...f, timezone: e.target.value })}><option>Africa/Lagos</option><option>Africa/Accra</option><option>Europe/London</option></Select></Field>
             <Field label="Currency" required><Select value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}><option value="NGN">NGN (₦)</option><option value="GHS">GHS</option><option value="GBP">GBP</option></Select></Field>
+          </div></Card>
+        <Card><CardHeader title="Receiving bank account details" desc="Displayed on your public event pages when donors wish to send money directly to your organisation." />
+          <div className="space-y-4">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="Bank name"><Input value={bank.bank} placeholder="e.g. Zenith Bank" onChange={(e) => setBank({ ...bank, bank: e.target.value })} /></Field>
+              <Field label="Account number"><Input value={bank.number} placeholder="10-digit account number" onChange={(e) => setBank({ ...bank, number: e.target.value })} /></Field>
+            </div>
+            <Field label="Organisation account name" hint="Should match your mosque or trustee name—never a personal account.">
+              <Input value={bank.name} placeholder="e.g. Central Mosque Ramadan Committee" onChange={(e) => setBank({ ...bank, name: e.target.value })} />
+            </Field>
+            {bank.name.trim() && (
+              <div className="flex items-center gap-2 text-xs">
+                <Badge tone={nameMatch.status === 'match' ? 'green' : 'gold'}>{nameMatch.status === 'match' ? 'Name matches org' : 'Check account name'}</Badge>
+                <span className="text-muted">{nameMatch.label}</span>
+              </div>
+            )}
+          </div></Card>
+        <Card><CardHeader title="Official donation flyer" desc="Upload your mosque or programme Ramadan flyer so donors can confirm the appeal alongside your verified contacts (PNG, JPG or WebP up to 2 MB)." />
+          <div className="space-y-3">
+            {f.flyerUrl && (
+              <div className="rounded-lg border border-sand-200 bg-ivory-50 p-2 inline-block">
+                <img src={f.flyerUrl} alt="Official donation flyer" className="max-h-56 w-auto rounded object-contain" />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
+                <Upload size={14} />
+                {f.flyerUrl ? 'Replace flyer' : 'Upload donation flyer'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file) return
+                    try {
+                      const url = await readLogoFile(file)
+                      setF((prev) => ({ ...prev, flyerUrl: url }))
+                      toast('Flyer attached — click Save changes below to keep it')
+                    } catch (ex) {
+                      toast(ex instanceof Error ? ex.message : 'Invalid flyer image', 'error')
+                    }
+                  }}
+                />
+              </label>
+              {f.flyerUrl && (
+                <Button type="button" variant="ghost" size="sm" onClick={() => setF((prev) => ({ ...prev, flyerUrl: '' }))}>
+                  Remove flyer
+                </Button>
+              )}
+            </div>
           </div></Card>
         <div className="flex justify-end"><Button size="lg" onClick={save}>Save changes</Button></div>
       </div>
@@ -253,8 +315,16 @@ function Notifications() {
 function Verification() {
   const st = useStore(); const toast = useToast()
   const v = st.org.verification
-  const steps = [['Organisation identity', 'Registered name and address provided'], ['Official contacts', 'Official phone, email and physical mosque address verified'], ['Leadership & institutional proof', 'CAC trustee registration, MSA endorsement or Imam letterhead (flyers alone are not accepted)'], ['Live review by IftarLink', 'A reviewer confirms directly with leadership before a badge is issued']]
-  const [evForm, setEvForm] = useState({ imamName: '', imamPhone: '', regRef: '', proofDoc: '' })
+  const steps = [['Organisation identity', 'Registered name and address provided'], ['Official contacts', 'Official phone, email and physical mosque address verified'], ['Leadership & institutional proof', 'Two independent officers, Google Maps pin & CAC/Imam proof (flyers alone are not accepted)'], ['Live review by IftarLink', 'A reviewer confirms directly with leadership before a badge is issued']]
+  const [evForm, setEvForm] = useState({
+    imamName: st.org.verificationProof?.imamName || '',
+    imamPhone: st.org.verificationProof?.imamPhone || '',
+    treasurerName: st.org.verificationProof?.treasurerName || '',
+    treasurerEmail: st.org.verificationProof?.treasurerEmail || '',
+    regRef: st.org.verificationProof?.regRef || '',
+    mapsUrl: st.org.verificationProof?.mapsUrl || '',
+    proofDoc: st.org.verificationProof?.proofDoc || '',
+  })
   const [evErr, setEvErr] = useState('')
   const [bank, setBank] = useState({ bank: st.org.bank.bank, name: st.org.bank.name, number: st.org.bank.number })
 
@@ -262,9 +332,38 @@ function Verification() {
     if (!evForm.imamName.trim() || !evForm.imamPhone.trim() || !evForm.regRef.trim()) {
       return setEvErr('Enter the Imam/Amir contact name, phone number and registration or institutional reference')
     }
+    if (evForm.treasurerEmail.trim() && !/^\S+@\S+\.\S+$/.test(evForm.treasurerEmail.trim())) {
+      return setEvErr('Enter a valid email address for the second leadership officer')
+    }
     setEvErr('')
-    st.updateOrg({ verification: 'in_review' })
-    toast('Verification evidence submitted for IftarLink review')
+    const proofPayload = {
+      ...evForm,
+      imamName: evForm.imamName.trim(),
+      imamPhone: evForm.imamPhone.trim(),
+      treasurerName: evForm.treasurerName.trim(),
+      treasurerEmail: evForm.treasurerEmail.trim(),
+      regRef: evForm.regRef.trim(),
+      mapsUrl: evForm.mapsUrl.trim(),
+      submittedAt: new Date().toISOString(),
+    }
+    st.updateOrg({ verificationProof: proofPayload, verification: 'in_review' })
+    if (proofPayload.treasurerEmail) {
+      void syncApi('/api/verification-endorsement', 'POST', {
+        treasurerEmail: proofPayload.treasurerEmail,
+        treasurerName: proofPayload.treasurerName,
+        orgName: st.org.name,
+        imamName: proofPayload.imamName,
+        imamPhone: proofPayload.imamPhone,
+        regRef: proofPayload.regRef,
+        bankSummary: [bank.bank || st.org.bank.bank, bank.name || st.org.bank.name, bank.number || st.org.bank.number].filter(Boolean).join(' · '),
+        appUrl: typeof window !== 'undefined' ? window.location.origin : '',
+      })
+    }
+    toast(
+      proofPayload.treasurerEmail
+        ? 'Verification proof submitted — endorsement alert emailed to your second officer'
+        : 'Verification evidence submitted for IftarLink review',
+    )
   }
 
   const saveBank = () => {
@@ -307,9 +406,22 @@ function Verification() {
               <Input type="tel" value={evForm.imamPhone} onChange={(e) => setEvForm({ ...evForm, imamPhone: e.target.value })} placeholder="+234 80x xxx xxxx" />
             </Field>
           </div>
-          <Field label="CAC trustee number, MSA office or physical landmark" required>
-            <Input value={evForm.regRef} onChange={(e) => setEvForm({ ...evForm, regRef: e.target.value })} placeholder="e.g. CAC/IT/No. 12345 or University MSA office + signboard location" />
-          </Field>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="Second officer name (Secretary / Treasurer)" hideOptional hint="Cross-check prevents a single person spoofing a mosque.">
+              <Input value={evForm.treasurerName} onChange={(e) => setEvForm({ ...evForm, treasurerName: e.target.value })} placeholder="e.g. Alhaji Ibrahim Musa" />
+            </Field>
+            <Field label="Second officer email (receives alert)" hideOptional hint="Automatically notified to confirm this request is genuine.">
+              <Input type="email" value={evForm.treasurerEmail} onChange={(e) => setEvForm({ ...evForm, treasurerEmail: e.target.value })} placeholder="treasurer@mosque.org" />
+            </Field>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="CAC trustee number, MSA office or physical landmark" required>
+              <Input value={evForm.regRef} onChange={(e) => setEvForm({ ...evForm, regRef: e.target.value })} placeholder="e.g. CAC/IT/No. 12345 or University MSA office" />
+            </Field>
+            <Field label="Google Maps link to mosque / venue" hideOptional hint="Lets admins and donors verify the physical location.">
+              <Input type="url" value={evForm.mapsUrl} onChange={(e) => setEvForm({ ...evForm, mapsUrl: e.target.value })} placeholder="https://maps.google.com/..." />
+            </Field>
+          </div>
           <Field label="Official letterhead / CAC certificate" hint="PNG, JPG or WebP photo up to 2 MB (optional during pilot).">
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">

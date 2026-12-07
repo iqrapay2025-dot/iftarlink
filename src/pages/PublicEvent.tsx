@@ -5,6 +5,7 @@ import { Link } from '../lib/router'
 import { useStore } from '../lib/store'
 import { syncApi } from '../lib/api'
 import { fmtDate, TODAY, type Requirement } from '../lib/data'
+import { checkAccountNameMatch } from '../lib/trust'
 
 function PledgeSheet({ req, onClose }: { req: Requirement; onClose: () => void }) {
   const st = useStore()
@@ -125,6 +126,10 @@ export function PublicEvent({ id }: { id: string }) {
   const url = `${typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'}/e/${e.id}`
   const text = `Assalamu alaikum. ${st.org.name} is serving iftar on ${fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long' })}. See what is needed and how you can help: ${url}`
   const shown = s.items.slice().sort((a, b) => b.st.stillNeeded / b.r.required - a.st.stillNeeded / a.r.required)
+  const displayFlyer = e.flyerUrl || st.org.flyerUrl
+  const hasBank = Boolean(st.org.bank.bank || st.org.bank.name || st.org.bank.number)
+  const nameMatch = checkAccountNameMatch(st.org.name, st.org.bank.name)
+  const vp = st.org.verificationProof
   return (
     <div className="min-h-screen bg-ivory-100 pb-32">
       {Header}
@@ -182,7 +187,52 @@ export function PublicEvent({ id }: { id: string }) {
               </Alert>
             </div>
           )}
-          <div className="rounded-md bg-ivory-100 p-4 mt-3 text-sm space-y-0.5"><p><b>Bank:</b> {st.org.bank.bank}</p><p><b>Account name:</b> {st.org.bank.name}</p><p><b>Account number:</b> {st.org.bank.number}</p></div>
+          {hasBank ? (
+            <div className="rounded-md bg-ivory-100 p-4 mt-3 text-sm space-y-1">
+              <p><b>Bank:</b> {st.org.bank.bank || '—'}</p>
+              <p><b>Account name:</b> {st.org.bank.name || '—'}</p>
+              <p><b>Account number:</b> {st.org.bank.number || '—'}</p>
+            </div>
+          ) : (
+            <div className="rounded-md bg-ivory-100 p-4 mt-3 text-sm text-muted">
+              No receiving bank account listed yet. Contact the organisers directly using the official phone/email below before sending money.
+            </div>
+          )}
+          {displayFlyer && (
+            <div className="mt-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Official Donation Flyer (uploaded by organiser)</p>
+              <a href={displayFlyer} target="_blank" rel="noreferrer" className="block rounded-lg border border-sand-200 bg-ivory-50 p-2 hover:border-pine-500">
+                <img src={displayFlyer} alt={`${st.org.name} donation flyer`} className="max-h-96 w-full object-contain rounded" />
+              </a>
+            </div>
+          )}
+          <div className="mt-4 rounded-lg border border-sand-200 bg-ivory-50 p-3.5 space-y-2 text-xs">
+            <p className="font-semibold text-ink flex items-center gap-1.5"><ShieldCheck size={14} className="text-pine-700" /> Anti-fraud transparency checks</p>
+            <ul className="space-y-1.5 text-muted">
+              <li className="flex items-center gap-2">
+                <Badge tone={st.org.verification === 'verified' ? 'green' : 'gold'}>{st.org.verification === 'verified' ? 'Passed' : 'Pending'}</Badge>
+                <span>IftarLink human leadership &amp; institutional review</span>
+              </li>
+              {hasBank && (
+                <li className="flex items-center gap-2">
+                  <Badge tone={nameMatch.status === 'match' ? 'green' : 'gold'}>{nameMatch.status === 'match' ? 'Matched' : 'Caution'}</Badge>
+                  <span>{nameMatch.label}</span>
+                </li>
+              )}
+              {vp?.imamName && (
+                <li className="flex items-center gap-2">
+                  <Badge tone="green">Listed</Badge>
+                  <span>Lead contact: {vp.imamName}{vp.treasurerName ? ` · 2nd officer: ${vp.treasurerName}` : ''}</span>
+                </li>
+              )}
+              {vp?.mapsUrl && (
+                <li className="flex items-center gap-2">
+                  <Badge tone="green">Location</Badge>
+                  <a href={vp.mapsUrl} target="_blank" rel="noreferrer" className="text-pine-700 font-semibold hover:underline">Verify physical mosque/venue on Google Maps</a>
+                </li>
+              )}
+            </ul>
+          </div>
           <div className="mt-3"><Alert tone="warn" title="Stay safe">Before sending any money, call the official number below to confirm these details. We will never ask for payment through a private chat.</Alert></div>
         </section>
 

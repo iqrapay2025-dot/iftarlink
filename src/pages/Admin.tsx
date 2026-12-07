@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Logo,
 import { fmtDate } from '../lib/data'
 import { Link } from '../lib/router'
 import { supabase } from '../lib/supabase'
+import { checkAccountNameMatch, type VerificationProof } from '../lib/trust'
 
 type VerificationStatus = 'verified' | 'in_review' | 'unverified'
 
@@ -25,6 +26,9 @@ interface AdminOrg {
     name?: string
     number?: string
     instructions?: string
+    flyerUrl?: string
+    eventFlyers?: Record<string, string>
+    verificationProof?: Partial<VerificationProof>
   }
   eventCount: number
   pledgeCount: number
@@ -346,6 +350,12 @@ export function AdminPage() {
                       const accountName = org.bank?.accountName || org.bank?.name || ''
                       const accountNumber = org.bank?.accountNumber || org.bank?.number || ''
                       const hasBank = Boolean(bankName || accountNumber || accountName)
+                      const nameMatch = checkAccountNameMatch(org.name, accountName)
+                      const vp = org.bank?.verificationProof
+                      const flyerImg =
+                        org.bank?.flyerUrl ||
+                        (org.bank?.eventFlyers ? Object.values(org.bank.eventFlyers).find(Boolean) : '') ||
+                        ''
                       return (
                         <Card key={org.id} className="p-5">
                           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -372,9 +382,16 @@ export function AdminPage() {
                                 </span>
                               </div>
 
-                              <div className="rounded-xl border border-sand-200 bg-ivory-50 px-3.5 py-2.5 text-xs text-muted">
-                                <div className="flex items-center gap-1.5 font-semibold text-ink mb-1">
-                                  <Landmark className="size-3.5 text-pine-700" /> Receiving Account Details
+                              <div className="rounded-xl border border-sand-200 bg-ivory-50 px-3.5 py-2.5 text-xs text-muted space-y-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="flex items-center gap-1.5 font-semibold text-ink">
+                                    <Landmark className="size-3.5 text-pine-700" /> Receiving Account Details
+                                  </span>
+                                  {hasBank && (
+                                    <Badge tone={nameMatch.status === 'match' ? 'green' : 'gold'}>
+                                      {nameMatch.status === 'match' ? 'Account matches org' : 'Name mismatch — check'}
+                                    </Badge>
+                                  )}
                                 </div>
                                 {hasBank ? (
                                   <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -386,6 +403,40 @@ export function AdminPage() {
                                   <span>No bank account submitted yet.</span>
                                 )}
                               </div>
+
+                              {(vp?.imamName || vp?.regRef || vp?.mapsUrl || vp?.proofDoc || flyerImg) && (
+                                <div className="rounded-xl border border-sand-200 bg-white px-3.5 py-2.5 text-xs text-muted space-y-2">
+                                  <p className="font-semibold text-ink flex items-center gap-1.5">
+                                    <ShieldCheck className="size-3.5 text-pine-700" /> Verification Evidence &amp; Donation Flyer
+                                  </p>
+                                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                    {vp?.imamName && <span>Lead Officer: <strong className="text-ink">{vp.imamName}</strong>{vp.imamPhone ? ` (${vp.imamPhone})` : ''}</span>}
+                                    {vp?.treasurerName && <span>2nd Officer: <strong className="text-ink">{vp.treasurerName}</strong>{vp.treasurerEmail ? ` (${vp.treasurerEmail})` : ''}</span>}
+                                    {vp?.regRef && <span>CAC / Ref: <strong className="text-ink">{vp.regRef}</strong></span>}
+                                    {vp?.mapsUrl && (
+                                      <a href={vp.mapsUrl} target="_blank" rel="noreferrer" className="text-pine-700 font-semibold hover:underline inline-flex items-center gap-1">
+                                        Google Maps Pin <ExternalLink className="size-3" />
+                                      </a>
+                                    )}
+                                  </div>
+                                  {(vp?.proofDoc || flyerImg) && (
+                                    <div className="flex flex-wrap gap-3 pt-1">
+                                      {vp?.proofDoc && (
+                                        <a href={vp.proofDoc} target="_blank" rel="noreferrer" className="block rounded-lg border border-sand-200 bg-ivory-50 p-1.5 hover:border-pine-500">
+                                          <span className="block text-[11px] font-semibold text-ink mb-1">CAC / Letterhead Proof</span>
+                                          <img src={vp.proofDoc} alt="Verification proof" className="h-24 w-36 object-cover rounded" />
+                                        </a>
+                                      )}
+                                      {flyerImg && (
+                                        <a href={flyerImg} target="_blank" rel="noreferrer" className="block rounded-lg border border-sand-200 bg-ivory-50 p-1.5 hover:border-pine-500">
+                                          <span className="block text-[11px] font-semibold text-ink mb-1">Donation Flyer</span>
+                                          <img src={flyerImg} alt="Donation flyer" className="h-24 w-36 object-cover rounded" />
+                                        </a>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 shrink-0">

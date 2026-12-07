@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as D from './data'
+import { EMPTY_VERIFICATION_PROOF } from './trust'
 import { apiFetch, syncApi } from './api'
 import { isSupabaseEnabled, supabase } from './supabase'
 import {
@@ -49,6 +50,9 @@ const initial = (): State => ({
     currency: 'NGN',
     locale: 'en-NG',
     logoUrl: '',
+    flyerUrl: '',
+    eventFlyers: {},
+    verificationProof: { ...EMPTY_VERIFICATION_PROOF },
     plan: { tier: 'free', status: 'active', sponsoredBy: null },
     verification: 'unverified',
     bank: { bank: '', name: '', number: '' },
@@ -211,21 +215,39 @@ function build(
       const id = makeId('e')
       const copied = copyFrom && copyReqs ? s.requirements.filter((r) => r.eventId === copyFrom).map((r) => ({ ...r, id: makeId('r'), eventId: id })) : []
       const rolesCopied = copyFrom && copyRoles ? s.vroles.filter((r) => r.eventId === copyFrom).map((r) => ({ ...r, id: makeId('v'), eventId: id })) : []
-      upd((st) => ({ ...st, events: [...st.events, { ...e, id }].sort((a, b) => a.date.localeCompare(b.date)), requirements: [...st.requirements, ...copied], vroles: [...st.vroles, ...rolesCopied] }), `Event created: ${e.name}`, 'event')
+      const nextEventFlyers = e.flyerUrl ? { ...(s.org.eventFlyers || {}), [id]: e.flyerUrl } : s.org.eventFlyers
+      upd((st) => ({
+        ...st,
+        org: e.flyerUrl ? { ...st.org, eventFlyers: { ...(st.org.eventFlyers || {}), [id]: e.flyerUrl! } } : st.org,
+        events: [...st.events, { ...e, id }].sort((a, b) => a.date.localeCompare(b.date)),
+        requirements: [...st.requirements, ...copied],
+        vroles: [...st.vroles, ...rolesCopied],
+      }), `Event created: ${e.name}`, 'event')
       withSbOrg(async (orgId) => {
         await sbAddEvent(orgId, id, e)
+        if (e.flyerUrl) await sbUpdateOrg(orgId, { eventFlyers: nextEventFlyers })
         for (const r of copied) await sbAddRequirement(orgId, r.id, r)
         for (const vr of rolesCopied) await sbAddVRole(orgId, vr.id, vr)
       })
       void syncApi('/api/events', 'POST', { event: { ...e, id }, copyFrom, copyRoles, copyReqs })
+      if (e.flyerUrl) void syncApi('/api/org', 'PATCH', { eventFlyers: nextEventFlyers })
       return id
     },
     updateEvent: (id: string, patch: Partial<D.IftarEvent>) => {
       const old = s.events.find((e) => e.id === id)!
       const affected = patch.date && patch.date !== old.date ? s.contributions.filter((c) => c.eventId === id && c.status !== 'withdrawn').length : 0
-      upd((st) => ({ ...st, events: st.events.map((e) => (e.id === id ? { ...e, ...patch } : e)) }), `${old.name} updated${affected ? `. ${affected} pledges flagged for review` : ''}`, 'event')
-      withSbOrg((orgId) => sbUpdateEvent(orgId, id, patch))
+      const nextEventFlyers = patch.flyerUrl !== undefined ? { ...(s.org.eventFlyers || {}), [id]: patch.flyerUrl } : undefined
+      upd((st) => ({
+        ...st,
+        org: nextEventFlyers ? { ...st.org, eventFlyers: { ...(st.org.eventFlyers || {}), [id]: patch.flyerUrl! } } : st.org,
+        events: st.events.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+      }), `${old.name} updated${affected ? `. ${affected} pledges flagged for review` : ''}`, 'event')
+      withSbOrg(async (orgId) => {
+        await sbUpdateEvent(orgId, id, patch)
+        if (nextEventFlyers) await sbUpdateOrg(orgId, { eventFlyers: nextEventFlyers })
+      })
       void syncApi(`/api/events/${encodeURIComponent(id)}`, 'PATCH', patch)
+      if (nextEventFlyers) void syncApi('/api/org', 'PATCH', { eventFlyers: nextEventFlyers })
       return affected
     },
     addProgramme: (p: Omit<D.Programme, 'id'>) => {

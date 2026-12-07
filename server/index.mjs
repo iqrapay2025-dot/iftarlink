@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
 import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
-import { isEmailConfigured, sendCommitteeInviteEmail, sendFinancialNotificationEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
+import { isEmailConfigured, sendCommitteeInviteEmail, sendFinancialNotificationEmail, sendLeadershipEndorsementEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
 import { getSupabaseAdmin } from './supabaseAdmin.mjs'
 import { MODULES } from './seed.mjs'
 
@@ -661,6 +661,22 @@ const server = http.createServer(async (req, res) => {
       if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
       const body = await readJson(req)
       const current = db.prepare('SELECT * FROM organisations WHERE id = ?').get(orgId)
+      if (!current) return sendJson(res, 404, { error: 'Organisation not found' })
+      let nextBank = {}
+      try {
+        nextBank = JSON.parse(current.bank_json || '{}')
+      } catch {
+        nextBank = {}
+      }
+      if (body.bank && typeof body.bank === 'object') nextBank = { ...nextBank, ...body.bank }
+      if (body.logoUrl !== undefined) nextBank.logoUrl = body.logoUrl
+      if (body.flyerUrl !== undefined) nextBank.flyerUrl = body.flyerUrl
+      if (body.eventFlyers && typeof body.eventFlyers === 'object') {
+        nextBank.eventFlyers = { ...(nextBank.eventFlyers || {}), ...body.eventFlyers }
+      }
+      if (body.verificationProof && typeof body.verificationProof === 'object') {
+        nextBank.verificationProof = body.verificationProof
+      }
       const nextVerification = body.verification === 'in_review' ? 'in_review' : current.verification
       db.prepare(
         `UPDATE organisations
@@ -678,12 +694,28 @@ const server = http.createServer(async (req, res) => {
         body.currency ?? current.currency,
         body.locale ?? current.locale,
         body.plan ? JSON.stringify(body.plan) : current.plan_json,
-        body.bank ? JSON.stringify(body.bank) : current.bank_json,
+        JSON.stringify(nextBank),
         nextVerification,
         orgId,
       )
       appendActivity(orgId, 'Organisation profile updated', 'team')
       return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/verification-endorsement' && method === 'POST') {
+      if (!checkPermission(req, 'Organisation settings', 'manage')) return sendJson(res, 403, { error: 'Forbidden' })
+      const b = await readJson(req)
+      const emailRes = await sendLeadershipEndorsementEmail({
+        toEmail: b.treasurerEmail,
+        toName: b.treasurerName,
+        orgName: b.orgName,
+        imamName: b.imamName,
+        imamPhone: b.imamPhone,
+        regRef: b.regRef,
+        bankSummary: b.bankSummary,
+        appUrl: b.appUrl || getRequestOrigin(req),
+      })
+      return sendJson(res, 200, { ok: true, emailSent: emailRes.sent })
     }
 
     if (pathname === '/api/programmes' && method === 'POST') {

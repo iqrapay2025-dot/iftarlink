@@ -476,3 +476,40 @@ export async function sendVerificationDecisionEmail({ toEmail, orgName, decision
       : `Assalamu alaikum ${org},\n\nYour IftarLink verification request needs an update.${reason ? `\nReviewer notes: ${reason}` : ''}${link ? `\nUpdate details: ${link}` : ''}`,
   })
 }
+
+export async function sendLeadershipEndorsementEmail({ toEmail, toName, orgName, imamName, imamPhone, regRef, bankSummary, appUrl }) {
+  if (!isValidEmail(toEmail)) return { sent: false, reason: 'no_valid_recipient' }
+  const org = orgName || 'your organisation'
+  const link = appUrl || ''
+  const officer = toName || 'Officer'
+
+  return sendBrevoEmail({
+    to: [{ email: toEmail, name: toName || org }],
+    subject: `Verification check: ${org} submitted details on IftarLink`,
+    html: emailLayout({
+      badge: 'Anti-Fraud Check',
+      title: `Confirm verification request for ${org}`,
+      preheader: `${imamName || 'An organiser'} listed you as a leadership officer on IftarLink.`,
+      appUrl: link,
+      footerNote: 'If you did not authorise this submission, reply immediately or alert the IftarLink team so we can freeze the listing.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Assalamu alaikum ${esc(officer)},</p>
+        <p style="margin:0 0 14px;color:#4b5a52;">
+          Someone submitted a verification request for <strong style="color:#0d1f19;">${esc(org)}</strong> on IftarLink and listed you as a secondary mosque/organisation officer (Secretary or Treasurer).
+        </p>
+        ${detailTable([
+          ['Organisation', org],
+          ['Lead contact', imamName],
+          ['Lead phone', imamPhone],
+          ['Registration / ref', regRef],
+          ['Receiving account', bankSummary],
+        ])}
+        <p style="margin:0;color:#4b5a52;">
+          We send this cross-check so nobody can impersonate your mosque or collect donations without leadership awareness. If this is legitimate, no action is required. If anything looks wrong, reply to this email immediately.
+        </p>
+        ${ctaButton('View Platform', link)}
+      `,
+    }),
+    text: `Assalamu alaikum ${officer},\n\nA verification request for ${org} was submitted on IftarLink listing you as an officer.\n- Lead contact: ${imamName || 'N/A'}\n- Lead phone: ${imamPhone || 'N/A'}\n- Registration ref: ${regRef || 'N/A'}\n- Account: ${bankSummary || 'N/A'}\n\nIf you did not authorise this, reply immediately.`,
+  })
+}
