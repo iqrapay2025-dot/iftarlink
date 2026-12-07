@@ -124,10 +124,11 @@ function build(
     addPledge: (p: { reqId: string; who: string; phone: string; qty: number; source: 'public' | 'organiser'; delivery?: string; anonymous?: boolean; autoConfirm?: boolean; received?: number }) => {
       const req = s.requirements.find((r) => r.id === p.reqId)!
       const newId = makeId('c')
+      const evName = s.events.find((e) => e.id === req.eventId)?.name ?? 'Iftar event'
       upd((st) => ({ ...st, contributions: [...st.contributions, { id: newId, reqId: p.reqId, eventId: req.eventId, who: p.who, phone: p.phone, qty: p.qty, received: p.received ?? 0, status: p.autoConfirm ? 'confirmed' : 'submitted', source: p.source, created: D.TODAY, note: '', delivery: p.delivery ?? 'Drop-off at the centre', anonymous: !!p.anonymous }] }),
-        `New ${p.source === 'public' ? 'public ' : ''}pledge: ${p.qty} ${req.unit} of ${req.item} for ${s.events.find((e) => e.id === req.eventId)?.name}`, 'pledge')
+        `New ${p.source === 'public' ? 'public ' : ''}pledge: ${p.qty} ${req.unit} of ${req.item} for ${evName}`, 'pledge')
       withSbOrg((orgId) => sbAddContribution(orgId, newId, req.eventId, p))
-      void syncApi('/api/contributions', 'POST', { id: newId, ...p })
+      void syncApi('/api/contributions', 'POST', { id: newId, ...p, orgEmail: s.org.email, orgName: s.org.name, eventName: evName, item: req.item, unit: req.unit })
       return newId
     },
     updateContribution: (id: string, patch: Partial<D.Contribution>, text?: string) => {
@@ -168,7 +169,7 @@ function build(
       const id = makeId('f')
       upd((st) => ({ ...st, financials: [{ ...f, id }, ...st.financials] }), f.status === 'received' ? `${f.method === 'bank' ? 'Bank transfer' : 'Cash'} of ₦${f.amount.toLocaleString()} recorded as received` : `Expected contribution of ₦${f.amount.toLocaleString()} noted (not yet received)`, 'money')
       withSbOrg((orgId) => sbAddFinancial(orgId, id, f))
-      void syncApi('/api/financials', 'POST', { id, ...f })
+      void syncApi('/api/financials', 'POST', { id, ...f, orgEmail: s.org.email, orgName: s.org.name, currency: s.org.currency })
     },
     updateFinancial: (id: string, patch: Partial<D.Financial>) => {
       upd((st) => ({ ...st, financials: st.financials.map((f) => (f.id === id ? { ...f, ...patch } : f)) }), patch.status === 'received' ? 'Expected contribution confirmed as received' : undefined, 'money')
@@ -248,7 +249,8 @@ function build(
         return { ...st, volunteers, signups: [...st.signups, ...p.roleIds.map((roleId) => ({ id: makeId('s'), roleId, volunteerId: vol!.id, status: 'submitted' as const }))] }
       }, `${p.name} registered interest in volunteering`, 'volunteer')
       withSbOrg((orgId) => sbAddVolunteerSignup(orgId, p))
-      void syncApi('/api/volunteer-signups', 'POST', p)
+      const roleNames = p.roleIds.map((rid) => s.vroles.find((v) => v.id === rid)?.name).filter(Boolean)
+      void syncApi('/api/volunteer-signups', 'POST', { ...p, orgEmail: s.org.email, orgName: s.org.name, roleNames })
     },
     setSignup: (id: string, status: D.Signup['status']) => {
       upd((st) => ({ ...st, signups: st.signups.map((x) => (x.id === id ? { ...x, status } : x)) }))
@@ -288,7 +290,9 @@ function build(
       const id = makeId('m')
       upd((st) => ({ ...st, members: [...st.members, { ...m, id }] }), `${m.name || m.email} invited to the workspace`, 'team')
       withSbOrg((orgId) => sbAddMember(orgId, id, m))
-      void syncApi('/api/members', 'POST', { id, ...m })
+      const roleName = s.roles.find((r) => r.id === m.roleId)?.name || m.roleId
+      const appUrl = typeof window !== 'undefined' ? window.location.origin : ''
+      void syncApi('/api/members', 'POST', { id, ...m, orgName: s.org.name, roleName, inviterName: currentUser?.name || s.org.name, appUrl })
     },
     updateMember: (id: string, patch: Partial<D.Member>, text?: string) => {
       upd((st) => ({ ...st, members: st.members.map((m) => (m.id === id ? { ...m, ...patch } : m)) }), text, 'team')

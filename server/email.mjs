@@ -1,0 +1,427 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+function loadEnvFile(filename) {
+  try {
+    const filePath = path.join(process.cwd(), filename)
+    if (!fs.existsSync(filePath)) return
+    const raw = fs.readFileSync(filePath, 'utf8')
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('#')) continue
+      const eq = trimmed.indexOf('=')
+      if (eq <= 0) continue
+      const key = trimmed.slice(0, eq).trim()
+      let val = trimmed.slice(eq + 1).trim()
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1)
+      }
+      if (process.env[key] === undefined) {
+        process.env[key] = val
+      }
+    }
+  } catch {
+    // Ignore env read errors; fallback to existing process.env
+  }
+}
+
+loadEnvFile('.env.local')
+loadEnvFile('.env')
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function isValidEmail(email) {
+  const s = String(email || '').trim()
+  return s.includes('@') && /^\S+@\S+\.\S+$/.test(s)
+}
+
+function resolveLogoUrl(appUrl) {
+  const custom = String(process.env.EMAIL_LOGO_URL || '').trim()
+  if (custom) return custom
+  const base = String(appUrl || '').trim().replace(/\/+$/, '')
+  if (base.startsWith('https://')) return `${base}/logo-light.png`
+  return ''
+}
+
+function detailTable(rows) {
+  const validRows = rows.filter(([, val]) => val !== undefined && val !== null && String(val).trim() !== '')
+  if (!validRows.length) return ''
+  const trs = validRows
+    .map(
+      ([label, val], idx) => `
+      <tr>
+        <td style="padding:10px 14px;font-size:13px;color:#4b5a52;font-weight:600;width:36%;vertical-align:top;${idx > 0 ? 'border-top:1px solid #d8dfc2;' : ''}">${esc(label)}</td>
+        <td style="padding:10px 14px;font-size:14px;color:#0d1f19;font-weight:500;vertical-align:top;${idx > 0 ? 'border-top:1px solid #d8dfc2;' : ''}">${esc(val)}</td>
+      </tr>`,
+    )
+    .join('')
+
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0;background-color:#f5f8ea;border:1px solid #d8dfc2;border-radius:10px;border-collapse:separate;">
+      ${trs}
+    </table>`
+}
+
+function ctaButton(label, href) {
+  if (!href) return ''
+  return `
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 18px;">
+      <tr>
+        <td align="center" style="border-radius:999px;background-color:#17714a;">
+          <a href="${esc(href)}" target="_blank" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:999px;letter-spacing:0.01em;">${esc(label)}</a>
+        </td>
+      </tr>
+    </table>`
+}
+
+function emailLayout({ badge, title, preheader, bodyHtml, appUrl, footerNote }) {
+  const logoUrl = resolveLogoUrl(appUrl)
+  const brandHeader = logoUrl
+    ? `<img src="${esc(logoUrl)}" alt="IftarLink" height="28" style="display:block;height:28px;width:auto;border:0;" />`
+    : `<table role="presentation" cellpadding="0" cellspacing="0">
+         <tr>
+           <td style="width:28px;height:28px;border-radius:8px;background-color:#17714a;border:1px solid #86f0b4;text-align:center;vertical-align:middle;font-size:15px;color:#86f0b4;font-weight:700;">&#9790;</td>
+           <td style="padding-left:10px;font-size:17px;font-weight:700;color:#ffffff;letter-spacing:-0.01em;">IftarLink</td>
+         </tr>
+       </table>`
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>${esc(title)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#e9eed8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0d1f19;-webkit-font-smoothing:antialiased;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">
+      ${esc(preheader || title)}
+    </div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#e9eed8;padding:28px 14px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background-color:#ffffff;border:1px solid #d8dfc2;border-radius:16px;overflow:hidden;border-collapse:separate;">
+            <tr>
+              <td style="height:4px;background-color:#86f0b4;font-size:0;line-height:0;">&nbsp;</td>
+            </tr>
+            <tr>
+              <td style="background-color:#0b2b23;padding:24px 28px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td align="left" valign="middle">${brandHeader}</td>
+                    ${
+                      badge
+                        ? `<td align="right" valign="middle">
+                             <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#17714a;border:1px solid #1f8a5b;color:#86f0b4;font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;">${esc(badge)}</span>
+                           </td>`
+                        : ''
+                    }
+                  </tr>
+                </table>
+                <h1 style="margin:18px 0 0;font-size:22px;line-height:1.3;font-weight:700;color:#ffffff;letter-spacing:-0.01em;">${esc(title)}</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px;font-size:15px;line-height:1.65;color:#0d1f19;">
+                ${bodyHtml}
+              </td>
+            </tr>
+            <tr>
+              <td style="background-color:#f5f8ea;border-top:1px solid #d8dfc2;padding:18px 28px;font-size:12px;line-height:1.5;color:#4b5a52;">
+                ${footerNote ? `<div style="margin-bottom:6px;color:#0d1f19;">${esc(footerNote)}</div>` : ''}
+                <div>IftarLink &middot; Ramadan Iftar Coordination for Mosques &amp; Muslim Organisations</div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`
+}
+
+export function isEmailConfigured() {
+  return Boolean(process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL)
+}
+
+export async function sendBrevoEmail({ to, subject, html, text }) {
+  if (process.env.IFTARLINK_DISABLE_EMAIL === '1' || !isEmailConfigured()) {
+    return { sent: false, reason: 'disabled_or_unconfigured' }
+  }
+
+  const rawList = Array.isArray(to) ? to : [to]
+  const recipients = rawList
+    .map((entry) => {
+      if (typeof entry === 'string') {
+        const email = entry.trim()
+        return isValidEmail(email) ? { email } : null
+      }
+      if (entry && isValidEmail(entry.email)) {
+        const clean = { email: String(entry.email).trim() }
+        if (entry.name && String(entry.name).trim()) clean.name = String(entry.name).trim()
+        return clean
+      }
+      return null
+    })
+    .filter(Boolean)
+
+  if (!recipients.length) {
+    return { sent: false, reason: 'no_valid_recipients' }
+  }
+
+  try {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'api-key': process.env.BREVO_API_KEY,
+      },
+      body: JSON.stringify({
+        sender: {
+          email: process.env.BREVO_SENDER_EMAIL,
+          name: process.env.BREVO_SENDER_NAME || 'IftarLink',
+        },
+        to: recipients,
+        subject: String(subject || 'Notification from IftarLink'),
+        htmlContent: html,
+        textContent: text,
+      }),
+    })
+
+    const payload = await response.json().catch(() => null)
+    if (!response.ok) {
+      console.error(`[brevo email error] status=${response.status} message=${payload?.message || response.statusText}`)
+      return { sent: false, error: payload?.message || `HTTP ${response.status}` }
+    }
+    return { sent: true, messageId: payload?.messageId }
+  } catch (err) {
+    console.error('[brevo email error]', err?.message || err)
+    return { sent: false, error: err?.message || 'Network error' }
+  }
+}
+
+export async function sendCommitteeInviteEmail({ toEmail, toName, orgName, roleName, inviterName, appUrl }) {
+  const org = orgName || 'your organisation'
+  const role = roleName || 'Committee member'
+  const inviter = inviterName || org
+  const greeting = toName ? `Assalamu alaikum ${toName},` : 'Assalamu alaikum,'
+  const link = appUrl || ''
+
+  return sendBrevoEmail({
+    to: [{ email: toEmail, name: toName }],
+    subject: `You're invited to join ${org} on IftarLink`,
+    html: emailLayout({
+      badge: 'Committee Invite',
+      title: `Join ${org} on IftarLink`,
+      preheader: `${inviter} invited you as ${role} for ${org}.`,
+      appUrl: link,
+      footerNote: link ? `Direct link: ${link}` : 'Accept your invitation by signing in to IftarLink with this email address.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;">${esc(greeting)}</p>
+        <p style="margin:0 0 14px;color:#4b5a52;">
+          <strong style="color:#0d1f19;">${esc(inviter)}</strong> has invited you to join the <strong style="color:#0d1f19;">${esc(org)}</strong> iftar planning committee.
+        </p>
+        ${detailTable([
+          ['Organisation', org],
+          ['Assigned role', role],
+          ['Invited by', inviter],
+          ['Email', toEmail],
+        ])}
+        ${ctaButton('Open IftarLink Workspace', link)}
+        <p style="margin:0;font-size:13px;color:#4b5a52;">Sign in with <strong>${esc(toEmail)}</strong> to view events, manage pledges, and coordinate with your team.</p>
+      `,
+    }),
+    text: `${greeting}\n\n${inviter} has invited you to join ${org} on IftarLink as ${role}.${link ? `\n\nOpen workspace: ${link}` : ''}`,
+  })
+}
+
+export async function sendPledgeNotificationEmail({ orgEmail, orgName, eventName, item, qty, unit, donorName, donorPhone, delivery, source }) {
+  const target = orgEmail || process.env.BREVO_SENDER_EMAIL
+  if (!isValidEmail(target)) return { sent: false, reason: 'no_org_email' }
+
+  const org = orgName || 'Organiser'
+  const ev = eventName || 'Iftar event'
+  const qtyText = `${qty} ${unit || ''}`.trim()
+  const srcLabel = source === 'public' ? 'Public event page' : 'Organiser workspace'
+
+  return sendBrevoEmail({
+    to: [{ email: target, name: org }],
+    subject: `New pledge for ${ev}: ${qtyText} of ${item}`,
+    html: emailLayout({
+      badge: 'New Pledge',
+      title: `${qtyText} of ${item}`,
+      preheader: `${donorName || 'A contributor'} pledged ${qtyText} of ${item} for ${ev}.`,
+      footerNote: 'Log into your Contributions dashboard to confirm receipt once items arrive.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Assalamu alaikum ${esc(org)},</p>
+        <p style="margin:0 0 14px;color:#4b5a52;">A new food or item pledge has been recorded for <strong style="color:#0d1f19;">${esc(ev)}</strong>.</p>
+        ${detailTable([
+          ['Event', ev],
+          ['Item & quantity', `${qtyText} of ${item}`],
+          ['Contributor', donorName || 'Anonymous contributor'],
+          ['Phone', donorPhone],
+          ['Delivery method', delivery],
+          ['Source', srcLabel],
+        ])}
+      `,
+    }),
+    text: `Assalamu alaikum ${org},\n\nNew pledge for ${ev}:\n- Item: ${qtyText} of ${item}\n- Contributor: ${donorName || 'Anonymous'}${donorPhone ? `\n- Phone: ${donorPhone}` : ''}${delivery ? `\n- Delivery: ${delivery}` : ''}\n- Source: ${srcLabel}`,
+  })
+}
+
+export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount, currency, method, status, donorName, note }) {
+  const target = orgEmail || process.env.BREVO_SENDER_EMAIL
+  if (!isValidEmail(target)) return { sent: false, reason: 'no_org_email' }
+
+  const org = orgName || 'Organiser'
+  const curr = currency || '₦'
+  const formatted = `${curr}${Number(amount || 0).toLocaleString()}`
+  const statusLabel = status === 'received' ? 'Received' : 'Expected / Pending'
+  const methodLabel = method === 'bank' ? 'Bank transfer' : method === 'cash' ? 'Cash' : method || 'Transfer'
+
+  return sendBrevoEmail({
+    to: [{ email: target, name: org }],
+    subject: `Financial contribution (${statusLabel}): ${formatted}`,
+    html: emailLayout({
+      badge: status === 'received' ? 'Funds Received' : 'Expected Funds',
+      title: `${formatted} — ${statusLabel}`,
+      preheader: `Financial contribution of ${formatted} from ${donorName || 'Anonymous'} (${statusLabel}).`,
+      footerNote: 'View and reconcile all contributions inside your Financials tab.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Assalamu alaikum ${esc(org)},</p>
+        <p style="margin:0 0 14px;color:#4b5a52;">A financial contribution has been recorded in your IftarLink workspace.</p>
+        ${detailTable([
+          ['Amount', formatted],
+          ['Status', statusLabel],
+          ['Payment method', methodLabel],
+          ['Contributor', donorName || 'Anonymous contributor'],
+          ['Notes', note],
+        ])}
+      `,
+    }),
+    text: `Assalamu alaikum ${org},\n\nFinancial contribution recorded:\n- Amount: ${formatted}\n- Status: ${statusLabel}\n- Method: ${methodLabel}\n- Contributor: ${donorName || 'Anonymous'}${note ? `\n- Note: ${note}` : ''}`,
+  })
+}
+
+export async function sendVolunteerNotificationEmail({ orgEmail, orgName, volunteerName, volunteerPhone, volunteerEmail, roleNames }) {
+  const org = orgName || 'Organiser'
+  const roles = Array.isArray(roleNames) && roleNames.length ? roleNames.join(', ') : 'Iftar support'
+  const target = orgEmail || process.env.BREVO_SENDER_EMAIL
+
+  const results = []
+  if (isValidEmail(target)) {
+    results.push(
+      await sendBrevoEmail({
+        to: [{ email: target, name: org }],
+        subject: `New volunteer signup: ${volunteerName}`,
+        html: emailLayout({
+          badge: 'Volunteer Signup',
+          title: `${volunteerName} offered to help`,
+          preheader: `${volunteerName} signed up for: ${roles}.`,
+          footerNote: 'Confirm or assign shifts inside your Volunteers dashboard.',
+          bodyHtml: `
+            <p style="margin:0 0 14px;">Assalamu alaikum ${esc(org)},</p>
+            <p style="margin:0 0 14px;color:#4b5a52;"><strong style="color:#0d1f19;">${esc(volunteerName)}</strong> registered interest in volunteering for your iftar programme.</p>
+            ${detailTable([
+              ['Volunteer', volunteerName],
+              ['Selected roles', roles],
+              ['Phone', volunteerPhone],
+              ['Email', volunteerEmail],
+            ])}
+          `,
+        }),
+        text: `Assalamu alaikum ${org},\n\n${volunteerName} signed up to volunteer.\n- Roles: ${roles}${volunteerPhone ? `\n- Phone: ${volunteerPhone}` : ''}${volunteerEmail ? `\n- Email: ${volunteerEmail}` : ''}`,
+      }),
+    )
+  }
+
+  if (isValidEmail(volunteerEmail)) {
+    results.push(
+      await sendBrevoEmail({
+        to: [{ email: volunteerEmail, name: volunteerName }],
+        subject: `Volunteer signup received — ${org}`,
+        html: emailLayout({
+          badge: 'Confirmation',
+          title: 'Thank you for volunteering!',
+          preheader: `We received your volunteer signup with ${org}.`,
+          footerNote: `The ${org} organising committee will contact you shortly.`,
+          bodyHtml: `
+            <p style="margin:0 0 14px;">Assalamu alaikum ${esc(volunteerName)},</p>
+            <p style="margin:0 0 14px;color:#4b5a52;">JazakAllahu khairan for offering your time with <strong style="color:#0d1f19;">${esc(org)}</strong>.</p>
+            ${detailTable([
+              ['Organisation', org],
+              ['Roles requested', roles],
+              ['Contact phone', volunteerPhone],
+            ])}
+            <p style="margin:0;color:#4b5a52;">The organising committee has received your signup and will reach out to confirm your shift and arrival details.</p>
+          `,
+        }),
+        text: `Assalamu alaikum ${volunteerName},\n\nThank you for offering to volunteer with ${org} for: ${roles}. The organising committee will reach out to confirm your shift.`,
+      }),
+    )
+  }
+
+  return results[0] || { sent: false, reason: 'no_valid_recipients' }
+}
+
+export async function sendWelcomeEmail({ toEmail, toName, orgName, appUrl }) {
+  const org = orgName || 'IftarLink'
+  const name = toName || 'Organiser'
+  const link = appUrl || ''
+  return sendBrevoEmail({
+    to: [{ email: toEmail, name }],
+    subject: `Welcome to IftarLink, ${name}`,
+    html: emailLayout({
+      badge: 'Welcome',
+      title: 'Your IftarLink workspace is ready',
+      preheader: 'Set up your Ramadan programme, publish iftar events, and invite your committee.',
+      appUrl: link,
+      footerNote: 'Need help getting started? Reply to this email or check your workspace checklist.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Assalamu alaikum ${esc(name)},</p>
+        <p style="margin:0 0 14px;color:#4b5a52;">Welcome to <strong style="color:#0d1f19;">IftarLink</strong>. Your organiser account is set up and ready for Ramadan coordination.</p>
+        ${detailTable([
+          ['Account', toEmail],
+          ['Workspace', org],
+        ])}
+        <p style="margin:0 0 6px;font-weight:600;color:#0d1f19;">Next steps in your workspace:</p>
+        <ul style="margin:0 0 14px;padding-left:18px;color:#4b5a52;">
+          <li style="margin-bottom:6px;">Complete your mosque or organisation verification details</li>
+          <li style="margin-bottom:6px;">Create your Ramadan programme and publish your iftar dates</li>
+          <li>Share public pledge links and invite your planning committee</li>
+        </ul>
+        ${ctaButton('Open Your Workspace', link)}
+      `,
+    }),
+    text: `Assalamu alaikum ${name},\n\nYour IftarLink account is ready.${link ? ` Open your workspace: ${link}` : ''}`,
+  })
+}
+
+export async function sendPasswordResetEmail({ toEmail, appUrl }) {
+  const link = appUrl || ''
+  return sendBrevoEmail({
+    to: [{ email: toEmail }],
+    subject: 'Reset your IftarLink password',
+    html: emailLayout({
+      badge: 'Security',
+      title: 'Password reset request',
+      preheader: 'Instructions to reset your IftarLink account password.',
+      appUrl: link,
+      footerNote: 'If you did not request a password reset, you can safely ignore this email.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Assalamu alaikum,</p>
+        <p style="margin:0 0 14px;color:#4b5a52;">We received a request to reset the password for the IftarLink account associated with <strong style="color:#0d1f19;">${esc(toEmail)}</strong>.</p>
+        ${ctaButton('Return to IftarLink', link)}
+        <p style="margin:0;font-size:13px;color:#4b5a52;">For your security, never share your password or verification links with anyone else.</p>
+      `,
+    }),
+    text: `Assalamu alaikum,\n\nWe received a request to reset the password for ${toEmail}.${link ? `\nOpen IftarLink: ${link}` : ''}\nIf you did not request this, you can safely ignore this email.`,
+  })
+}

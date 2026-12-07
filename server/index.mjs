@@ -1,9 +1,16 @@
 import http from 'node:http'
 import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
 import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
+import { isEmailConfigured, sendCommitteeInviteEmail, sendFinancialNotificationEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
 import { MODULES } from './seed.mjs'
 
 seedIfEmpty()
+
+function getRequestOrigin(req) {
+  const host = req.headers['x-forwarded-host'] || req.headers.host
+  const proto = req.headers['x-forwarded-proto'] || 'http'
+  return host ? `${proto}://${host}` : ''
+}
 
 const PORT = Number(process.env.API_PORT || 8787)
 const STRICT_AUTH = process.env.IFTARLINK_STRICT_AUTH === '1'
@@ -81,7 +88,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (pathname === '/api/health' && method === 'GET') {
-      return sendJson(res, 200, { ok: true, db: 'sqlite', timestamp: new Date().toISOString() })
+      return sendJson(res, 200, { ok: true, db: 'sqlite', emailConfigured: isEmailConfigured(), timestamp: new Date().toISOString() })
     }
 
     // ---------------- Authentication ----------------
@@ -125,6 +132,8 @@ const server = http.createServer(async (req, res) => {
           sessionExpiryIso(),
         )
       })
+      const org = db.prepare('SELECT name FROM organisations WHERE id = ?').get(orgId)
+      void sendWelcomeEmail({ toEmail: email, toName: name, orgName: org?.name || 'IftarLink', appUrl: String(body.appUrl || getRequestOrigin(req)) })
       return sendJson(
         res,
         201,
@@ -177,6 +186,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req)
       const email = String(body.email || '').trim().toLowerCase()
       if (!/^\S+@\S+\.\S+$/.test(email)) return sendJson(res, 400, { error: 'Valid email is required' })
+      void sendPasswordResetEmail({ toEmail: email, appUrl: String(body.appUrl || getRequestOrigin(req)) })
       return sendJson(res, 200, { ok: true })
     }
 
@@ -248,15 +258,29 @@ const server = http.createServer(async (req, res) => {
         const evRow = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
         if (!reqRow || !evRow || evRow.status !== 'published') return null
         const newId = 'c' + newToken(4)
+        const delivery = String(body.delivery || 'Drop-off at the centre')
         db.prepare(
           `INSERT INTO contributions (id, org_id, req_id, event_id, who, phone, qty, received, status, source, created, note, delivery, anonymous)
            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'submitted', 'public', ?, '', ?, ?)`,
-        ).run(newId, reqRow.org_id, reqId, eventId, who, phone, qty, TODAY, String(body.delivery || 'Drop-off at the centre'), body.anonymous ? 1 : 0)
+        ).run(newId, reqRow.org_id, reqId, eventId, who, phone, qty, TODAY, delivery, body.anonymous ? 1 : 0)
         appendActivity(reqRow.org_id, `New public pledge: ${qty} ${reqRow.unit} of ${reqRow.item} for ${evRow.name}`, 'pledge')
-        return { id: newId }
+        return { id: newId, orgId: reqRow.org_id, eventName: evRow.name, item: reqRow.item, unit: reqRow.unit, delivery }
       })
       if (!result) return sendJson(res, 404, { error: 'Open event requirement not found' })
-      return sendJson(res, 201, result)
+      const org = db.prepare('SELECT name, email FROM organisations WHERE id = ?').get(result.orgId)
+      void sendPledgeNotificationEmail({
+        orgEmail: org?.email,
+        orgName: org?.name,
+        eventName: result.eventName,
+        item: result.item,
+        qty,
+        unit: result.unit,
+        donorName: who,
+        donorPhone: phone,
+        delivery: result.delivery,
+        source: 'public',
+      })
+      return sendJson(res, 201, { id: result.id })
     }
 
     if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/volunteer$/)) && method === 'POST') {
@@ -270,6 +294,7 @@ const server = http.createServer(async (req, res) => {
       const evRow = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
       if (!evRow || evRow.status !== 'published') return sendJson(res, 404, { error: 'Open event not found' })
 
+      const volunteerEmail = String(body.email || '').trim()
       withTx(() => {
         let vol = db.prepare('SELECT id FROM volunteers WHERE org_id = ? AND phone = ?').get(evRow.org_id, phone)
         if (!vol) {
@@ -277,12 +302,24 @@ const server = http.createServer(async (req, res) => {
           db.prepare(
             `INSERT INTO volunteers (id, org_id, name, phone, email, area, availability_json, prefs_json, joined)
              VALUES (?, ?, ?, ?, ?, 'Lagos', ?, '[]', ?)`,
-          ).run(vid, evRow.org_id, name, phone, String(body.email || ''), JSON.stringify(body.availability || ['Any evening']), TODAY)
+          ).run(vid, evRow.org_id, name, phone, volunteerEmail, JSON.stringify(body.availability || ['Any evening']), TODAY)
           vol = { id: vid }
         }
         const insSig = db.prepare(`INSERT INTO volunteer_signups (id, org_id, role_id, volunteer_id, status) VALUES (?, ?, ?, ?, 'submitted')`)
         for (const roleId of roleIds) insSig.run('s' + newToken(4), evRow.org_id, roleId, vol.id)
         appendActivity(evRow.org_id, `${name} registered interest in volunteering`, 'volunteer')
+      })
+      const org = db.prepare('SELECT name, email FROM organisations WHERE id = ?').get(evRow.org_id)
+      const roleNames = roleIds
+        .map((rid) => db.prepare('SELECT name FROM volunteer_roles WHERE id = ?').get(rid)?.name)
+        .filter(Boolean)
+      void sendVolunteerNotificationEmail({
+        orgEmail: org?.email,
+        orgName: org?.name,
+        volunteerName: name,
+        volunteerPhone: phone,
+        volunteerEmail,
+        roleNames,
       })
       return sendJson(res, 201, { ok: true })
     }
@@ -488,6 +525,20 @@ const server = http.createServer(async (req, res) => {
         b.anonymous ? 1 : 0,
       )
       appendActivity(orgId, `New pledge: ${qty} ${reqRow.unit} of ${reqRow.item}`, 'pledge')
+      const org = db.prepare('SELECT name, email FROM organisations WHERE id = ?').get(orgId)
+      const evRow = db.prepare('SELECT name FROM iftar_events WHERE id = ?').get(reqRow.event_id)
+      void sendPledgeNotificationEmail({
+        orgEmail: b.orgEmail || org?.email || process.env.BREVO_SENDER_EMAIL,
+        orgName: b.orgName || org?.name,
+        eventName: b.eventName || evRow?.name || 'Iftar event',
+        item: b.item || reqRow.item,
+        qty,
+        unit: b.unit || reqRow.unit,
+        donorName: b.anonymous ? 'Anonymous contributor' : String(b.who).trim(),
+        donorPhone: b.phone || '',
+        delivery: b.delivery || 'Drop-off at the centre',
+        source: b.source || 'organiser',
+      })
       return sendJson(res, 201, { id })
     }
 
@@ -551,6 +602,17 @@ const server = http.createServer(async (req, res) => {
         b.note || '',
       )
       appendActivity(orgId, `Financial record (${b.status || 'received'}): ₦${amount.toLocaleString()}`, 'money')
+      const org = db.prepare('SELECT name, email, currency FROM organisations WHERE id = ?').get(orgId)
+      void sendFinancialNotificationEmail({
+        orgEmail: b.orgEmail || org?.email || process.env.BREVO_SENDER_EMAIL,
+        orgName: b.orgName || org?.name,
+        amount,
+        currency: b.currency || org?.currency || '₦',
+        method: b.method,
+        status: b.status || 'received',
+        donorName: String(b.who).trim(),
+        note: b.note || '',
+      })
       return sendJson(res, 201, { id })
     }
 
@@ -666,6 +728,18 @@ const server = http.createServer(async (req, res) => {
         for (const roleId of b.roleIds || []) ins.run('s' + newToken(4), orgId, roleId, vol.id)
         appendActivity(orgId, `${b.name} registered interest in volunteering`, 'volunteer')
       })
+      const org = db.prepare('SELECT name, email FROM organisations WHERE id = ?').get(orgId)
+      const roleNames = Array.isArray(b.roleNames) && b.roleNames.length
+        ? b.roleNames
+        : (b.roleIds || []).map((rid) => db.prepare('SELECT name FROM volunteer_roles WHERE id = ?').get(rid)?.name).filter(Boolean)
+      void sendVolunteerNotificationEmail({
+        orgEmail: b.orgEmail || org?.email || process.env.BREVO_SENDER_EMAIL,
+        orgName: b.orgName || org?.name,
+        volunteerName: b.name || '',
+        volunteerPhone: b.phone || '',
+        volunteerEmail: b.email || '',
+        roleNames,
+      })
       return sendJson(res, 201, { ok: true })
     }
 
@@ -745,7 +819,17 @@ const server = http.createServer(async (req, res) => {
         JSON.stringify(b.modules || []),
       )
       appendActivity(orgId, `${b.name || b.email} invited to the workspace`, 'team')
-      return sendJson(res, 201, { id })
+      const org = db.prepare('SELECT name FROM organisations WHERE id = ?').get(orgId)
+      const role = db.prepare('SELECT name FROM roles WHERE id = ? AND org_id = ?').get(b.roleId, orgId)
+      const emailRes = await sendCommitteeInviteEmail({
+        toEmail: b.email,
+        toName: b.name || '',
+        orgName: b.orgName || org?.name,
+        roleName: b.roleName || role?.name || b.roleId,
+        inviterName: b.inviterName,
+        appUrl: b.appUrl || getRequestOrigin(req),
+      })
+      return sendJson(res, 201, { id, emailSent: emailRes.sent })
     }
 
     if ((m = pathname.match(/^\/api\/members\/([^/]+)$/)) && method === 'PATCH') {
