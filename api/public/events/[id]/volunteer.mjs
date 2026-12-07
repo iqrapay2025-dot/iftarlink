@@ -1,4 +1,4 @@
-import { parseBody } from '../../../_auth.mjs'
+import { checkRateLimit, parseBody } from '../../../_auth.mjs'
 import { sendVolunteerNotificationEmail } from '../../../../server/email.mjs'
 import { getSupabaseAdmin } from '../../../../server/supabaseAdmin.mjs'
 
@@ -8,6 +8,9 @@ export default async function handler(req, res) {
   }
 
   try {
+    if (!(await checkRateLimit(req, 'public_volunteer', 20, 60_000))) {
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' })
+    }
     const sb = getSupabaseAdmin()
     if (!sb) return res.status(503).json({ error: 'Service not configured' })
 

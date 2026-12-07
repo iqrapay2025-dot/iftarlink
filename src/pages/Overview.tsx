@@ -61,7 +61,6 @@ export function Overview() {
   useEffect(() => {
     if (loading || !needsVerification || typeof sessionStorage === 'undefined') return
     if (sessionStorage.getItem('iftarlink_verify_modal_seen') === '1') return
-    sessionStorage.setItem('iftarlink_verify_modal_seen', '1')
     setVerifyModal(true)
   }, [loading, needsVerification])
 

@@ -43,24 +43,35 @@ export default async function handler(req, res) {
       pledgeCountByOrg.set(c.organisation_id, (pledgeCountByOrg.get(c.organisation_id) || 0) + 1)
     }
 
-    const organisations = (sbOrgs || []).map((o) => {
-      orgMap.set(o.id, o)
-      return {
-        id: o.id,
-        name: o.name,
-        slug: o.slug,
-        address: o.address || '',
-        city: o.city || '',
-        country: o.country || '',
-        phone: o.phone || '',
-        email: o.email,
-        verification: o.verification_status || 'in_review',
-        bank: o.bank_details && typeof o.bank_details === 'object' ? o.bank_details : {},
-        eventCount: eventCountByOrg.get(o.id) || 0,
-        pledgeCount: pledgeCountByOrg.get(o.id) || 0,
-        createdAt: o.created_at,
-      }
-    })
+    const organisations = await Promise.all(
+      (sbOrgs || []).map(async (o) => {
+        orgMap.set(o.id, o)
+        const bankRaw = o.bank_details && typeof o.bank_details === 'object' ? structuredClone(o.bank_details) : {}
+        const proofDoc = bankRaw?.verificationProof?.proofDoc
+        if (typeof proofDoc === 'string' && proofDoc.startsWith('storage://verification-docs/')) {
+          const objPath = proofDoc.slice('storage://verification-docs/'.length)
+          const { data: signed } = await sb.storage.from('verification-docs').createSignedUrl(objPath, 3600).catch(() => ({ data: null }))
+          if (signed?.signedUrl) {
+            bankRaw.verificationProof.proofDoc = signed.signedUrl
+          }
+        }
+        return {
+          id: o.id,
+          name: o.name,
+          slug: o.slug,
+          address: o.address || '',
+          city: o.city || '',
+          country: o.country || '',
+          phone: o.phone || '',
+          email: o.email,
+          verification: o.verification_status || 'in_review',
+          bank: bankRaw,
+          eventCount: eventCountByOrg.get(o.id) || 0,
+          pledgeCount: pledgeCountByOrg.get(o.id) || 0,
+          createdAt: o.created_at,
+        }
+      }),
+    )
 
     const events = (sbEvents || []).map((e) => {
       const ownerOrg = orgMap.get(e.organisation_id)

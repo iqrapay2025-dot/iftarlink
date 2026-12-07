@@ -1,25 +1,47 @@
-import { useEffect, type JSX } from 'react'
+import { lazy, Suspense, useEffect, type ComponentType, type JSX } from 'react'
 import { match, navigate, usePath } from './lib/router'
 import { StoreProvider, useStore } from './lib/store'
 import { isSupabaseEnabled } from './lib/supabase'
 import { BrandLoader, InitialLoader, ToastProvider } from './components/ui'
-import { AppShell } from './components/Shell'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { SiteLayout } from './components/SiteLayout'
 import { Home } from './pages/SiteHome'
-import { ContactPage, FeaturesPage, HowItWorksPage, NotFoundPage, OrganisationsPage, TrustPage } from './pages/SitePages'
-import { PlansPage } from './pages/PlansPage'
-import { TermsPage } from './pages/TermsPage'
-import { Onboarding, ResetPassword, SignIn, SignUp } from './pages/Auth'
-import { Overview } from './pages/Overview'
-import { NewProgramme, ProgrammeDetail, ProgrammesPage } from './pages/Programmes'
-import { EventDetail, EventsPage, NewEvent } from './pages/Events'
-import { ContributionsPage } from './pages/Contributions'
-import { SponsorshipsPage } from './pages/Sponsorships'
-import { VolunteersPage } from './pages/Volunteers'
-import { LogisticsPage } from './pages/Logistics'
-import { SettingsPage } from './pages/Settings'
-import { ManagePledge, PublicEvent } from './pages/PublicEvent'
-import { AdminPage } from './pages/Admin'
+
+function lazyNamed<T extends Record<string, any>, K extends keyof T>(
+  loader: () => Promise<T>,
+  name: K,
+) {
+  return lazy(() => loader().then((m) => ({ default: m[name] as T[K] & ComponentType<any> })))
+}
+
+const AppShell = lazyNamed(() => import('./components/Shell'), 'AppShell')
+const ContactPage = lazyNamed(() => import('./pages/SitePages'), 'ContactPage')
+const FeaturesPage = lazyNamed(() => import('./pages/SitePages'), 'FeaturesPage')
+const HowItWorksPage = lazyNamed(() => import('./pages/SitePages'), 'HowItWorksPage')
+const NotFoundPage = lazyNamed(() => import('./pages/SitePages'), 'NotFoundPage')
+const OrganisationsPage = lazyNamed(() => import('./pages/SitePages'), 'OrganisationsPage')
+const TrustPage = lazyNamed(() => import('./pages/SitePages'), 'TrustPage')
+const PlansPage = lazyNamed(() => import('./pages/PlansPage'), 'PlansPage')
+const TermsPage = lazyNamed(() => import('./pages/TermsPage'), 'TermsPage')
+const Onboarding = lazyNamed(() => import('./pages/Auth'), 'Onboarding')
+const ResetPassword = lazyNamed(() => import('./pages/Auth'), 'ResetPassword')
+const SignIn = lazyNamed(() => import('./pages/Auth'), 'SignIn')
+const SignUp = lazyNamed(() => import('./pages/Auth'), 'SignUp')
+const Overview = lazyNamed(() => import('./pages/Overview'), 'Overview')
+const NewProgramme = lazyNamed(() => import('./pages/Programmes'), 'NewProgramme')
+const ProgrammeDetail = lazyNamed(() => import('./pages/Programmes'), 'ProgrammeDetail')
+const ProgrammesPage = lazyNamed(() => import('./pages/Programmes'), 'ProgrammesPage')
+const EventDetail = lazyNamed(() => import('./pages/Events'), 'EventDetail')
+const EventsPage = lazyNamed(() => import('./pages/Events'), 'EventsPage')
+const NewEvent = lazyNamed(() => import('./pages/Events'), 'NewEvent')
+const ContributionsPage = lazyNamed(() => import('./pages/Contributions'), 'ContributionsPage')
+const SponsorshipsPage = lazyNamed(() => import('./pages/Sponsorships'), 'SponsorshipsPage')
+const VolunteersPage = lazyNamed(() => import('./pages/Volunteers'), 'VolunteersPage')
+const LogisticsPage = lazyNamed(() => import('./pages/Logistics'), 'LogisticsPage')
+const SettingsPage = lazyNamed(() => import('./pages/Settings'), 'SettingsPage')
+const ManagePledge = lazyNamed(() => import('./pages/PublicEvent'), 'ManagePledge')
+const PublicEvent = lazyNamed(() => import('./pages/PublicEvent'), 'PublicEvent')
+const AdminPage = lazyNamed(() => import('./pages/Admin'), 'AdminPage')
 
 function AuthGuard({ children }: { children: JSX.Element }) {
   const { authReady, currentUser } = useStore()
@@ -212,11 +234,15 @@ export default function App() {
   const path = usePath()
   useSeo(path)
   return (
-    <StoreProvider>
-      <ToastProvider>
-        <InitialLoader />
-        <Routes path={path} />
-      </ToastProvider>
-    </StoreProvider>
+    <ErrorBoundary>
+      <StoreProvider>
+        <ToastProvider>
+          <InitialLoader />
+          <Suspense fallback={<BrandLoader fullScreen />}>
+            <Routes path={path} />
+          </Suspense>
+        </ToastProvider>
+      </StoreProvider>
+    </ErrorBoundary>
   )
 }

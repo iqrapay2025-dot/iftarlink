@@ -3,7 +3,7 @@ import { Plus, Trash2, Check, Upload } from 'lucide-react'
 import { Alert, Button, Checkbox, Field, Input, Logo, Modal, Select, Textarea, cn, OptionCards } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
-import { apiFetch, readLogoFile, syncApi } from '../lib/api'
+import { apiFetch, syncApi, uploadOrgAsset } from '../lib/api'
 import { addDays } from '../lib/data'
 import { isSupabaseEnabled, sbResetPassword, sbSignIn, sbSignUp, sbUpdatePassword } from '../lib/supabase'
 
@@ -186,7 +186,9 @@ export function SignUp() {
       } else {
         setCurrentUser({ name: f.name.trim(), email: f.email.trim() })
       }
-      void syncApi('/api/auth/signup', 'POST', { name: f.name, email: f.email, password: f.pw })
+      if (!isSupabaseEnabled) {
+        void syncApi('/api/auth/signup', 'POST', { name: f.name, email: f.email, password: f.pw })
+      }
       navigate('/onboarding')
     } catch (error) {
       setErr({ form: error instanceof Error ? error.message : 'Could not create account' })
@@ -431,7 +433,7 @@ export function Onboarding() {
                           e.target.value = ''
                           if (!file) return
                           try {
-                            const url = await readLogoFile(file)
+                            const url = await uploadOrgAsset(file, 'logo', null)
                             setOrg((prev) => ({ ...prev, logoUrl: url }))
                             setErr((prev) => {
                               const next = { ...prev }

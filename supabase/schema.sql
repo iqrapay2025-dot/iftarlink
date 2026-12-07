@@ -590,3 +590,48 @@ GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
 GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 GRANT EXECUTE ON FUNCTION accept_pending_invitations() TO authenticated;
 GRANT EXECUTE ON FUNCTION submit_public_pledge(uuid, text, text, numeric, text, boolean) TO anon, authenticated, service_role;
+
+-- ============================================================================
+-- 8. Supabase Storage Buckets & Policies (Logos, Flyers & Private Proof Docs)
+-- ============================================================================
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES
+  ('public-assets', 'public-assets', true, 2097152, ARRAY['image/png', 'image/jpeg', 'image/webp']),
+  ('verification-docs', 'verification-docs', false, 2097152, ARRAY['image/png', 'image/jpeg', 'image/webp', 'application/pdf'])
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public read public-assets" ON storage.objects;
+CREATE POLICY "Public read public-assets"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'public-assets');
+
+DROP POLICY IF EXISTS "Org members manage public-assets" ON storage.objects;
+CREATE POLICY "Org members manage public-assets"
+  ON storage.objects FOR ALL
+  TO authenticated
+  USING (
+    bucket_id = 'public-assets'
+    AND (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
+    AND public.is_org_member(((storage.foldername(name))[1])::uuid)
+  )
+  WITH CHECK (
+    bucket_id = 'public-assets'
+    AND (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
+    AND public.is_org_member(((storage.foldername(name))[1])::uuid)
+  );
+
+DROP POLICY IF EXISTS "Org members manage verification-docs" ON storage.objects;
+CREATE POLICY "Org members manage verification-docs"
+  ON storage.objects FOR ALL
+  TO authenticated
+  USING (
+    bucket_id = 'verification-docs'
+    AND (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
+    AND public.is_org_member(((storage.foldername(name))[1])::uuid)
+  )
+  WITH CHECK (
+    bucket_id = 'verification-docs'
+    AND (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
+    AND public.is_org_member(((storage.foldername(name))[1])::uuid)
+  );

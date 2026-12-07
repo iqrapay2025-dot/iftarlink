@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { ArrowRight, BadgeCheck, Check, Circle, Copy, Download, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
 import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
-import { readLogoFile, syncApi } from '../lib/api'
+import { resolvePrivateAssetUrl, syncApi, uploadOrgAsset } from '../lib/api'
 import { MODULES } from '../lib/data'
 import { checkAccountNameMatch } from '../lib/trust'
 
@@ -70,7 +70,8 @@ function Profile() {
                       e.target.value = ''
                       if (!file) return
                       try {
-                        const url = await readLogoFile(file)
+                        const url = await uploadOrgAsset(file, 'logo', st.orgId)
+                        dirtyRef.current = true
                         setF((prev) => ({ ...prev, logoUrl: url }))
                         toast('Logo uploaded — click Save changes to keep it')
                       } catch (ex) {
@@ -135,7 +136,8 @@ function Profile() {
                     e.target.value = ''
                     if (!file) return
                     try {
-                      const url = await readLogoFile(file)
+                      const url = await uploadOrgAsset(file, 'flyer', st.orgId)
+                      dirtyRef.current = true
                       setF((prev) => ({ ...prev, flyerUrl: url }))
                       toast('Flyer attached — click Save changes below to keep it')
                     } catch (ex) {
@@ -315,8 +317,17 @@ function Roles() {
 function Notifications() {
   const st = useStore()
   const toast = useToast()
-  const [s, setS] = useState({ pledge: true, volunteer: true, late: true, change: true, digest: false, wa: false })
-  const set = (k: keyof typeof s) => (v: boolean) => { setS({ ...s, [k]: v }); toast('Preference saved') }
+  const defaults = { pledge: true, volunteer: true, late: true, change: true, digest: false }
+  const [s, setS] = useState({ ...defaults, ...(st.org.notifPrefs || {}) })
+  useEffect(() => {
+    setS({ ...defaults, ...(st.org.notifPrefs || {}) })
+  }, [st.org.notifPrefs])
+  const set = (k: keyof typeof s) => (v: boolean) => {
+    const next = { ...s, [k]: v }
+    setS(next)
+    st.updateOrg({ notifPrefs: next })
+    toast('Notification preference saved')
+  }
   return (
     <div className="max-w-2xl space-y-6">
       <Card><CardHeader title="Email notifications" desc="Sent via Brevo to your official organisation email when pledges, volunteers, or team invites occur." />
@@ -482,7 +493,7 @@ function Verification() {
                       e.target.value = ''
                       if (!file) return
                       try {
-                        const url = await readLogoFile(file)
+                        const url = await uploadOrgAsset(file, 'flyer', st.orgId)
                         dirtyRef.current = true
                         setFlyerUrl(url)
                         toast('Donation flyer attached — click Submit for human review to save')
@@ -496,30 +507,46 @@ function Verification() {
               </div>
             </div>
           </Field>
-          <Field label="Official letterhead / CAC certificate" hint="PNG, JPG or WebP photo up to 2 MB (optional).">
+          <Field label="Official letterhead / CAC certificate" hint="PNG, JPG, WebP image or PDF up to 2 MB (optional).">
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
                 <Upload size={14} />
-                {evForm.proofDoc ? 'Replace document' : 'Upload proof image'}
+                {evForm.proofDoc ? 'Replace document' : 'Upload proof document'}
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg,image/webp,application/pdf"
                   className="sr-only"
                   onChange={async (e: ChangeEvent<HTMLInputElement>) => {
                     const file = e.target.files?.[0]
                     e.target.value = ''
                     if (!file) return
                     try {
-                      const url = await readLogoFile(file)
+                      const url = await uploadOrgAsset(file, 'proof', st.orgId)
+                      dirtyRef.current = true
                       setEvForm((prev) => ({ ...prev, proofDoc: url }))
-                      toast('Proof document attached')
+                      toast('Proof document uploaded')
                     } catch (ex) {
                       toast(ex instanceof Error ? ex.message : 'Invalid file', 'error')
                     }
                   }}
                 />
               </label>
-              {evForm.proofDoc && <span className="text-xs font-medium text-pine-700 inline-flex items-center gap-1"><Check size={14} />Document attached</span>}
+              {evForm.proofDoc && (
+                <>
+                  <span className="text-xs font-medium text-pine-700 inline-flex items-center gap-1"><Check size={14} />Document attached</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      const resolved = await resolvePrivateAssetUrl(evForm.proofDoc)
+                      window.open(resolved, '_blank', 'noopener,noreferrer')
+                    }}
+                  >
+                    Preview
+                  </Button>
+                </>
+              )}
             </div>
           </Field>
           <div className="flex justify-end">

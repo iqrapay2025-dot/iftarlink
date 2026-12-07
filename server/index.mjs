@@ -154,10 +154,17 @@ const server = http.createServer(async (req, res) => {
       const existing = db.prepare('SELECT id FROM profiles WHERE email = ?').get(email)
       if (existing) return sendJson(res, 409, { error: 'An account with that email already exists' })
 
-      const orgId = getDefaultOrgId()
+      let orgId = getDefaultOrgId()
       const userId = 'u_' + newToken(6)
       const token = newToken(24)
       withTx(() => {
+        if (!orgId) {
+          orgId = 'org_' + newToken(4)
+          db.prepare(
+            `INSERT INTO organisations (id, name, slug, city, country, email, plan_json, verification, bank_json)
+             VALUES (?, ?, ?, 'Lagos', 'Nigeria', ?, '{"tier":"free","status":"active"}', 'in_review', '{}')`,
+          ).run(orgId, `${name.split(/\s+/)[0] || 'My'}'s Organisation`, `org-${newToken(4)}`, email)
+        }
         db.prepare('INSERT INTO profiles (id, full_name, email, password_hash, org_id, role_id) VALUES (?, ?, ?, ?, ?, ?)').run(
           userId,
           name,
@@ -395,23 +402,81 @@ const server = http.createServer(async (req, res) => {
       if (!allowRequest(ip, 'public_write', 30, 60_000)) return sendJson(res, 429, { error: 'Too many requests' })
       const eventId = decodeURIComponent(m[1])
       const body = await readJson(req)
-      const reqId = String(body.reqId || '')
+      const reqId = String(body.reqId || '').trim()
       const qty = Number(body.qty)
       const who = body.anonymous ? 'Anonymous contributor' : String(body.who || '').trim()
       const phone = String(body.phone || '').trim()
-      if (!reqId || !Number.isFinite(qty) || qty <= 0 || !who || !phone) {
+      const email = String(body.email || '').trim()
+      if (!reqId || !Number.isFinite(qty) || qty <= 0 || !who || (!phone && !email)) {
         return sendJson(res, 400, { error: 'Missing required pledge details' })
       }
+      const delivery = String(body.delivery || 'Drop-off at the centre')
+
+      const sb = getSupabaseAdmin()
+      if (sb) {
+        const [{ data: reqRow }, { data: evRow }] = await Promise.all([
+          sb.from('food_requirements').select('*').eq('id', reqId).eq('event_id', eventId).maybeSingle(),
+          sb.from('iftar_events').select('*').eq('id', eventId).maybeSingle(),
+        ])
+        if (reqRow && evRow) {
+          if (evRow.status !== 'published') return sendJson(res, 404, { error: 'Open event requirement not found' })
+          const { data: inserted, error: insErr } = await sb
+            .from('contributions')
+            .insert({
+              organisation_id: reqRow.organisation_id,
+              requirement_id: reqId,
+              event_id: eventId,
+              kind: 'item',
+              contributor_name: who,
+              contributor_phone: phone || email,
+              contributor_email: email,
+              pledged_qty: qty,
+              received_qty: 0,
+              status: 'submitted',
+              source: 'public',
+              delivery_preference: delivery,
+              is_anonymous: Boolean(body.anonymous),
+            })
+            .select('id, manage_token')
+            .single()
+          if (insErr) return sendJson(res, 500, { error: insErr.message })
+          try {
+            await sb.from('activity_logs').insert({
+              organisation_id: reqRow.organisation_id,
+              kind: 'pledge',
+              action_summary: `New public pledge: ${qty} ${reqRow.unit} of ${reqRow.item} for ${evRow.name}`,
+              affected_record_type: 'contribution',
+              affected_record_id: inserted.id,
+            })
+          } catch {
+            // Activity log failure should not block pledge response
+          }
+          const { data: org } = await sb.from('organisations').select('name, email').eq('id', reqRow.organisation_id).maybeSingle()
+          void sendPledgeNotificationEmail({
+            orgEmail: org?.email,
+            orgName: org?.name,
+            eventName: evRow.name,
+            item: reqRow.item,
+            qty,
+            unit: reqRow.unit,
+            donorName: who,
+            donorPhone: phone || email,
+            delivery,
+            source: 'public',
+          })
+          return sendJson(res, 201, { id: inserted.id, manageToken: inserted.manage_token })
+        }
+      }
+
       const result = withTx(() => {
         const reqRow = db.prepare('SELECT * FROM food_requirements WHERE id = ? AND event_id = ?').get(reqId, eventId)
         const evRow = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
         if (!reqRow || !evRow || evRow.status !== 'published') return null
         const newId = 'c' + newToken(4)
-        const delivery = String(body.delivery || 'Drop-off at the centre')
         db.prepare(
           `INSERT INTO contributions (id, org_id, req_id, event_id, who, phone, qty, received, status, source, created, note, delivery, anonymous)
            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'submitted', 'public', ?, '', ?, ?)`,
-        ).run(newId, reqRow.org_id, reqId, eventId, who, phone, qty, TODAY, delivery, body.anonymous ? 1 : 0)
+        ).run(newId, reqRow.org_id, reqId, eventId, who, phone || email, qty, TODAY, delivery, body.anonymous ? 1 : 0)
         appendActivity(reqRow.org_id, `New public pledge: ${qty} ${reqRow.unit} of ${reqRow.item} for ${evRow.name}`, 'pledge')
         return { id: newId, orgId: reqRow.org_id, eventName: evRow.name, item: reqRow.item, unit: reqRow.unit, delivery }
       })
@@ -425,7 +490,7 @@ const server = http.createServer(async (req, res) => {
         qty,
         unit: result.unit,
         donorName: who,
-        donorPhone: phone,
+        donorPhone: phone || email,
         delivery: result.delivery,
         source: 'public',
       })
@@ -440,10 +505,58 @@ const server = http.createServer(async (req, res) => {
       const phone = String(body.phone || '').trim()
       const roleIds = Array.isArray(body.roleIds) ? body.roleIds : []
       if (!name || !phone || !roleIds.length) return sendJson(res, 400, { error: 'Name, phone and at least one shift are required' })
+      const volunteerEmail = String(body.email || '').trim()
+
+      const sb = getSupabaseAdmin()
+      if (sb) {
+        const { data: evRow } = await sb.from('iftar_events').select('*').eq('id', eventId).maybeSingle()
+        if (evRow) {
+          if (evRow.status !== 'published') return sendJson(res, 404, { error: 'Open event not found' })
+          const { data: validRoles } = await sb
+            .from('volunteer_roles')
+            .select('id, name, organisation_id')
+            .eq('event_id', eventId)
+            .in('id', roleIds)
+          if (!validRoles || !validRoles.length) return sendJson(res, 404, { error: 'Volunteer role not found' })
+          const availability = Array.isArray(body.availability) && body.availability.length ? body.availability : ['Any evening']
+          const { error: sigErr } = await sb.from('volunteer_signups').insert(
+            validRoles.map((vr) => ({
+              organisation_id: vr.organisation_id,
+              role_id: vr.id,
+              volunteer_name: name,
+              volunteer_phone: phone,
+              volunteer_email: volunteerEmail,
+              availability,
+              status: 'submitted',
+            })),
+          )
+          if (sigErr) return sendJson(res, 500, { error: sigErr.message })
+          try {
+            await sb.from('activity_logs').insert({
+              organisation_id: evRow.organisation_id,
+              kind: 'volunteer',
+              action_summary: `${name} registered interest in volunteering`,
+              affected_record_type: 'volunteer_signup',
+            })
+          } catch {
+            // Activity log failure should not block signup response
+          }
+          const { data: org } = await sb.from('organisations').select('name, email').eq('id', evRow.organisation_id).maybeSingle()
+          void sendVolunteerNotificationEmail({
+            orgEmail: org?.email,
+            orgName: org?.name,
+            volunteerName: name,
+            volunteerPhone: phone,
+            volunteerEmail,
+            roleNames: validRoles.map((vr) => vr.name),
+          })
+          return sendJson(res, 201, { ok: true })
+        }
+      }
+
       const evRow = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
       if (!evRow || evRow.status !== 'published') return sendJson(res, 404, { error: 'Open event not found' })
 
-      const volunteerEmail = String(body.email || '').trim()
       withTx(() => {
         let vol = db.prepare('SELECT id FROM volunteers WHERE org_id = ? AND phone = ?').get(evRow.org_id, phone)
         if (!vol) {
@@ -488,6 +601,80 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { ok: true })
     }
 
+    if ((m = pathname.match(/^\/api\/public\/pledges\/([^/]+)$/)) && (method === 'GET' || method === 'PATCH')) {
+      const token = decodeURIComponent(m[1])
+      const sb = getSupabaseAdmin()
+      if (sb) {
+        const { data: row } = await sb
+          .from('contributions')
+          .select('id, event_id, requirement_id, pledged_qty, received_qty, status, organisations(name), iftar_events(name), food_requirements(item, unit)')
+          .or(`manage_token.eq.${token},id.eq.${token}`)
+          .maybeSingle()
+        if (row) {
+          if (method === 'GET') {
+            return sendJson(res, 200, {
+              id: row.id,
+              eventId: row.event_id,
+              eventName: row.iftar_events?.name || 'Iftar event',
+              orgName: row.organisations?.name || 'Organiser',
+              item: row.food_requirements?.item || 'Food item',
+              unit: row.food_requirements?.unit || 'units',
+              qty: Number(row.pledged_qty || 0),
+              received: Number(row.received_qty || 0),
+              status: row.status,
+            })
+          }
+          const body = await readJson(req)
+          const mode = String(body.mode || '')
+          const note = String(body.note || '').trim()
+          if (!['change', 'postpone', 'withdraw'].includes(mode)) return sendJson(res, 400, { error: 'Invalid action' })
+          const nextStatus = mode === 'withdraw' ? 'withdrawn' : 'changed'
+          const { error: updErr } = await sb
+            .from('contributions')
+            .update({ status: nextStatus, notes: `Contributor asked to ${mode}. ${note}`.trim() })
+            .eq('id', row.id)
+          if (updErr) return sendJson(res, 500, { error: updErr.message })
+          return sendJson(res, 200, { ok: true, status: nextStatus })
+        }
+      }
+
+      const row = db
+        .prepare(
+          `SELECT c.*, e.name AS event_name, o.name AS org_name, r.item, r.unit
+           FROM contributions c
+           JOIN iftar_events e ON e.id = c.event_id
+           JOIN organisations o ON o.id = c.org_id
+           JOIN food_requirements r ON r.id = c.req_id
+           WHERE c.id = ?`,
+        )
+        .get(token)
+      if (!row) return sendJson(res, 404, { error: 'Pledge not found' })
+      if (method === 'GET') {
+        return sendJson(res, 200, {
+          id: row.id,
+          eventId: row.event_id,
+          eventName: row.event_name || 'Iftar event',
+          orgName: row.org_name || 'Organiser',
+          item: row.item || 'Food item',
+          unit: row.unit || 'units',
+          qty: Number(row.qty || 0),
+          received: Number(row.received || 0),
+          status: row.status,
+        })
+      }
+      const body = await readJson(req)
+      const mode = String(body.mode || '')
+      const note = String(body.note || '').trim()
+      if (!['change', 'postpone', 'withdraw'].includes(mode)) return sendJson(res, 400, { error: 'Invalid action' })
+      const nextStatus = mode === 'withdraw' ? 'withdrawn' : 'changed'
+      db.prepare('UPDATE contributions SET status = ?, note = ? WHERE id = ?').run(
+        nextStatus,
+        `Contributor asked to ${mode}. ${note}`.trim(),
+        row.id,
+      )
+      return sendJson(res, 200, { ok: true, status: nextStatus })
+    }
+
     // ---------------- Platform Admin APIs ----------------
     if (pathname.startsWith('/api/admin/')) {
       if (!(await isPlatformAdmin(req))) {
@@ -516,24 +703,35 @@ const server = http.createServer(async (req, res) => {
             pledgeCountByOrg.set(c.organisation_id, (pledgeCountByOrg.get(c.organisation_id) || 0) + 1)
           }
 
-          const organisations = (sbOrgs || []).map((o) => {
-            orgMap.set(o.id, o)
-            return {
-              id: o.id,
-              name: o.name,
-              slug: o.slug,
-              address: o.address || '',
-              city: o.city || '',
-              country: o.country || '',
-              phone: o.phone || '',
-              email: o.email,
-              verification: o.verification_status || 'in_review',
-              bank: o.bank_details && typeof o.bank_details === 'object' ? o.bank_details : {},
-              eventCount: eventCountByOrg.get(o.id) || 0,
-              pledgeCount: pledgeCountByOrg.get(o.id) || 0,
-              createdAt: o.created_at,
-            }
-          })
+          const organisations = await Promise.all(
+            (sbOrgs || []).map(async (o) => {
+              orgMap.set(o.id, o)
+              const bankRaw = o.bank_details && typeof o.bank_details === 'object' ? structuredClone(o.bank_details) : {}
+              const proofDoc = bankRaw?.verificationProof?.proofDoc
+              if (typeof proofDoc === 'string' && proofDoc.startsWith('storage://verification-docs/')) {
+                const objPath = proofDoc.slice('storage://verification-docs/'.length)
+                const { data: signed } = await sb.storage.from('verification-docs').createSignedUrl(objPath, 3600).catch(() => ({ data: null }))
+                if (signed?.signedUrl) {
+                  bankRaw.verificationProof.proofDoc = signed.signedUrl
+                }
+              }
+              return {
+                id: o.id,
+                name: o.name,
+                slug: o.slug,
+                address: o.address || '',
+                city: o.city || '',
+                country: o.country || '',
+                phone: o.phone || '',
+                email: o.email,
+                verification: o.verification_status || 'in_review',
+                bank: bankRaw,
+                eventCount: eventCountByOrg.get(o.id) || 0,
+                pledgeCount: pledgeCountByOrg.get(o.id) || 0,
+                createdAt: o.created_at,
+              }
+            }),
+          )
 
           const evMap = new Map()
           const events = (sbEvents || []).map((e) => {

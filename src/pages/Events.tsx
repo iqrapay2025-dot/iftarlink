@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Sh
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, fmt, useLoading, useToast } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
-import { readLogoFile } from '../lib/api'
+import { uploadOrgAsset } from '../lib/api'
 import { checkAccountNameMatch } from '../lib/trust'
 import { addDays, fmtDate, todayIso, type IftarEvent } from '../lib/data'
 import { ContributionsTable, RequirementsPanel } from './Contributions'
@@ -222,7 +222,7 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
                   e.target.value = ''
                   if (!file) return
                   try {
-                    const url = await readLogoFile(file)
+                    const url = await uploadOrgAsset(file, 'event-flyer', st.orgId)
                     setF((prev) => ({ ...prev, flyerUrl: url }))
                     toast('Flyer attached')
                   } catch (ex) {

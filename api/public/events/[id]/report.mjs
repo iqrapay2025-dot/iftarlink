@@ -1,4 +1,4 @@
-import { parseBody } from '../../../_auth.mjs'
+import { checkRateLimit, parseBody } from '../../../_auth.mjs'
 import { sendBrevoEmail } from '../../../../server/email.mjs'
 import { getSupabaseAdmin } from '../../../../server/supabaseAdmin.mjs'
 
@@ -12,6 +12,9 @@ export default async function handler(req, res) {
   }
 
   try {
+    if (!(await checkRateLimit(req, 'public_report', 10, 60_000))) {
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' })
+    }
     const eventId = Array.isArray(req.query?.id) ? req.query.id[0] : String(req.query?.id || '')
     const b = await parseBody(req)
     const reason = String(b.reason || '').trim()
@@ -20,7 +23,11 @@ export default async function handler(req, res) {
 
     const sb = getSupabaseAdmin()
     if (sb) {
-      await sb.from('page_reports').insert({ event_id: eventId, reason, detail }).catch(() => null)
+      try {
+        await sb.from('page_reports').insert({ event_id: eventId, reason, detail })
+      } catch {
+        // Ignore optional report table insert failures
+      }
     }
 
     const adminEmails = String(process.env.ADMIN_EMAILS || process.env.BREVO_SENDER_EMAIL || '')

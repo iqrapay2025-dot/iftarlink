@@ -1,4 +1,4 @@
-import { parseBody } from '../../_auth.mjs'
+import { checkRateLimit, parseBody } from '../../_auth.mjs'
 import { getSupabaseAdmin } from '../../../server/supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
@@ -30,6 +30,9 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'PATCH') {
+    if (!(await checkRateLimit(req, 'public_pledge_patch', 30, 60_000))) {
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' })
+    }
     const b = await parseBody(req)
     const mode = String(b.mode || '')
     const note = String(b.note || '').trim()

@@ -13,6 +13,7 @@ export const ORG = {
   flyerUrl: '',
   eventFlyers: {} as Record<string, string>,
   verificationProof: { ...EMPTY_VERIFICATION_PROOF } as VerificationProof,
+  notifPrefs: { pledge: true, volunteer: true, late: true, change: true, digest: false },
   plan: { tier: 'free' as 'free' | 'pro' | 'enterprise', status: 'active' as 'active' | 'trial' | 'sponsored', sponsoredBy: null as string | null },
   verification: 'in_review' as 'unverified' | 'in_review' | 'verified',
   bank: { bank: 'Demo Bank PLC', name: 'Al-Huda Islamic Centre Ramadan Fund', number: '0123456789' },

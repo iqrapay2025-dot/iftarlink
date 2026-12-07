@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { LayoutDashboard, CalendarRange, CalendarDays, HandCoins, Repeat, Users, Truck, Settings, Menu as MenuIcon, X, ChevronsUpDown, LogOut, ExternalLink, Bell, ShieldCheck } from 'lucide-react'
 import { Link, match, navigate } from '../lib/router'
 import { syncApi } from '../lib/api'
-import { sbSignOut } from '../lib/supabase'
+import { isSupabaseEnabled, sbSignOut } from '../lib/supabase'
 import { Avatar, cn, Logo, Menu, useExit } from './ui'
 import { useStore } from '../lib/store'
 
@@ -94,7 +94,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
       { label: 'Organisation settings', onClick: () => navigate('/app/settings') },
       { label: 'View public site', onClick: () => navigate('/') },
       'sep',
-      { label: 'Sign out', onClick: () => { setCurrentUser(null); void sbSignOut(); void syncApi('/api/auth/signout', 'POST'); navigate('/signin') } },
+      { label: 'Sign out', onClick: () => { void (async () => { await sbSignOut().catch(() => null); setCurrentUser(null); if (!isSupabaseEnabled) void syncApi('/api/auth/signout', 'POST'); navigate('/signin') })() } },
     ]} trigger={<span className="flex items-center gap-2"><Avatar name={currentUser?.name || org.name || 'Organiser'} size={34} /></span>} />
   )
   const notifMenu = (mobile = false) => (
@@ -126,7 +126,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
       </aside>
 
       {/* mobile top bar */}
-      <header className="lg:hidden sticky top-0 z-30 bg-pine-900 text-white h-14 px-3 sm:px-4 flex items-center justify-between gap-3">
+      <header className="lg:hidden sticky top-0 z-40 bg-pine-900 text-white h-14 px-3 sm:px-4 flex items-center justify-between gap-3">
         <button aria-label="Open menu" onClick={() => setDrawer(true)} className="size-10 inline-flex items-center justify-center rounded-full hover:bg-white/10 -ml-1 shrink-0"><MenuIcon size={20} /></button>
         <span className="font-display font-semibold text-base sm:text-lg truncate min-w-0 flex-1">{current?.label ?? 'IftarLink'}</span>
         <div className="flex items-center gap-1 shrink-0">
@@ -150,7 +150,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* desktop top bar */}
-        <div className="hidden lg:flex items-center justify-between h-16 px-8 sticky top-0 z-20 bg-ivory-100/85 backdrop-blur">
+        <div className="hidden lg:flex items-center justify-between h-16 px-8 sticky top-0 z-40 bg-ivory-100/85 backdrop-blur">
           <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
             <span className="text-muted">{org.name || 'Workspace'}</span>
             {crumbs.map((c, i) => (

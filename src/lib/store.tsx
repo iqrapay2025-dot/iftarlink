@@ -14,12 +14,17 @@ import {
   sbAddMember,
   sbAddProgramme,
   sbAddRequirement,
+  sbAddSponsorship,
   sbAddTask,
   sbAddVRole,
   sbAddVolunteerSignup,
+  sbAssignVolunteer,
   sbLogActivity,
+  sbRecordSponsorshipDelivery,
   sbRemoveMember,
   sbRemoveRequirement,
+  sbSaveRoles,
+  sbSaveVolunteerDirectory,
   sbUpdateContribution,
   sbUpdateEvent,
   sbUpdateFinancial,
@@ -28,6 +33,7 @@ import {
   sbUpdateProgramme,
   sbUpdateRequirement,
   sbUpdateSignupStatus,
+  sbUpdateSponsorship,
   sbUpdateTask,
 } from './supabaseData'
 
@@ -53,6 +59,7 @@ const initial = (): State => ({
     flyerUrl: '',
     eventFlyers: {},
     verificationProof: { ...EMPTY_VERIFICATION_PROOF },
+    notifPrefs: { pledge: true, volunteer: true, late: true, change: true, digest: false },
     plan: { tier: 'free', status: 'active', sponsoredBy: null },
     verification: 'unverified',
     bank: { bank: '', name: '', number: '' },
@@ -80,6 +87,8 @@ function build(
   withSbOrg: (fn: (orgId: string) => Promise<void> | void) => void,
   makeId: (prefix: string) => string,
   ensureSbOrg: (patch: Partial<typeof D.ORG>) => boolean,
+  refreshWorkspace: () => Promise<void>,
+  orgId: string | null,
   isDemo: boolean,
   authReady: boolean,
   currentUser: { name: string; email: string } | null,
@@ -112,7 +121,8 @@ function build(
   }
   const roleFill = (roleId: string) => {
     const sg = s.signups.filter((x) => x.roleId === roleId)
-    const role = s.vroles.find((r) => r.id === roleId)!
+    const role = s.vroles.find((r) => r.id === roleId)
+    if (!role) return { confirmed: 0, pending: 0, needed: 0, gap: 0 }
     const confirmed = sg.filter((x) => x.status === 'confirmed' || x.status === 'attended').length
     const pending = sg.filter((x) => x.status === 'submitted').length
     return { confirmed, pending, needed: role.needed, gap: Math.max(role.needed - confirmed, 0) }
@@ -124,7 +134,7 @@ function build(
   }
 
   return {
-    ...s, isDemo, authReady, currentUser, setCurrentUser, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
+    ...s, orgId, isDemo, authReady, currentUser, setCurrentUser, refreshWorkspace, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
     eventName: (id: string) => s.events.find((e) => e.id === id)?.name ?? 'Whole programme',
     // ----- contributions
     addPledge: (p: { reqId: string; who: string; phone: string; qty: number; source: 'public' | 'organiser'; delivery?: string; anonymous?: boolean; autoConfirm?: boolean; received?: number }) => {
@@ -188,35 +198,46 @@ function build(
     },
     // ----- sponsorships
     addSponsorship: (sp: Omit<D.Sponsorship, 'id'>) => {
-      const id = 's' + Math.random().toString(36).slice(2, 8)
+      const id = makeId('s')
       upd((st) => ({ ...st, sponsorships: [{ ...sp, id }, ...st.sponsorships] }), `New recurring sponsorship: ${sp.item} from ${sp.sponsor}`, 'pledge')
+      withSbOrg((oid) => sbAddSponsorship(oid, id, sp))
       void syncApi('/api/sponsorships', 'POST', { id, ...sp })
     },
     recordDelivery: (spId: string, batch: string, actualTotal: number, note?: string) => {
       const sp = s.sponsorships.find((x) => x.id === spId)
       if (!sp) return
+      const group = sp.entries.filter((e) => e.batch === batch && e.status !== 'cancelled')
+      const exp = group.reduce((a, e) => a + e.qty, 0)
+      const updatedSp: D.Sponsorship = {
+        ...sp,
+        changes: note?.trim() ? [{ date: today(), text: `Delivery ${D.fmtDate(batch)}: ${note.trim()}` }, ...sp.changes] : sp.changes,
+        entries: sp.entries.map((e) => {
+          if (e.batch !== batch || e.status === 'cancelled') return e
+          const a = Math.round((e.qty * actualTotal) / Math.max(exp, 1))
+          return { ...e, actual: a, status: a >= e.qty ? 'received' : a > 0 ? 'partial' : 'missed' }
+        }),
+      }
       upd((st) => ({
         ...st,
-        sponsorships: st.sponsorships.map((x) => {
-          if (x.id !== spId) return x
-          const group = x.entries.filter((e) => e.batch === batch && e.status !== 'cancelled')
-          const exp = group.reduce((a, e) => a + e.qty, 0)
-          return {
-            ...x,
-            changes: note?.trim() ? [{ date: today(), text: `Delivery ${D.fmtDate(batch)}: ${note.trim()}` }, ...x.changes] : x.changes,
-            entries: x.entries.map((e) => {
-              if (e.batch !== batch || e.status === 'cancelled') return e
-              const a = Math.round((e.qty * actualTotal) / Math.max(exp, 1))
-              return { ...e, actual: a, status: a >= e.qty ? 'received' : a > 0 ? 'partial' : 'missed' }
-            }),
-          }
-        }),
+        sponsorships: st.sponsorships.map((x) => (x.id === spId ? updatedSp : x)),
       }), `Recorded delivery from ${sp.sponsor}: ${actualTotal} ${sp.unit} of ${sp.item}`, 'receipt')
+      withSbOrg((oid) => sbRecordSponsorshipDelivery(oid, spId, updatedSp, batch))
       void syncApi(`/api/sponsorships/${encodeURIComponent(spId)}/deliveries`, 'POST', { batch, actualTotal, note })
     },
-    updateSponsorship: (id: string, patch: Partial<D.Sponsorship>, change?: string) => upd((st) => ({
-      ...st, sponsorships: st.sponsorships.map((x) => (x.id === id ? { ...x, ...patch, changes: change ? [{ date: today(), text: change }, ...x.changes] : x.changes } : x)),
-    }), change, 'pledge'),
+    updateSponsorship: (id: string, patch: Partial<D.Sponsorship>, change?: string) => {
+      const sp = s.sponsorships.find((x) => x.id === id)
+      if (!sp) return
+      const updatedSp: D.Sponsorship = {
+        ...sp,
+        ...patch,
+        changes: change ? [{ date: today(), text: change }, ...sp.changes] : sp.changes,
+      }
+      upd((st) => ({
+        ...st,
+        sponsorships: st.sponsorships.map((x) => (x.id === id ? updatedSp : x)),
+      }), change, 'pledge')
+      withSbOrg((oid) => sbUpdateSponsorship(oid, id, updatedSp))
+    },
     // ----- events
     addEvent: (e: Omit<D.IftarEvent, 'id'>, copyFrom?: string, copyRoles?: boolean, copyReqs = true) => {
       const id = makeId('e')
@@ -288,7 +309,10 @@ function build(
       void syncApi(`/api/volunteer-signups/${encodeURIComponent(id)}`, 'PATCH', { status })
     },
     assignVolunteer: (volunteerId: string, roleId: string) => {
-      upd((st) => ({ ...st, signups: [...st.signups.filter((x) => !(x.roleId === roleId && x.volunteerId === volunteerId)), { id: makeId('s'), roleId, volunteerId, status: 'confirmed' }] }), `${st_name(s, volunteerId)} assigned to a volunteer role`, 'volunteer')
+      const sid = makeId('s')
+      const vol = s.volunteers.find((v) => v.id === volunteerId)
+      upd((st) => ({ ...st, signups: [...st.signups.filter((x) => !(x.roleId === roleId && x.volunteerId === volunteerId)), { id: sid, roleId, volunteerId, status: 'confirmed' }] }), `${st_name(s, volunteerId)} assigned to a volunteer role`, 'volunteer')
+      if (vol) withSbOrg((oid) => sbAssignVolunteer(oid, sid, vol, roleId))
       void syncApi('/api/volunteer-assign', 'POST', { volunteerId, roleId })
     },
     addVRole: (r: Omit<D.VRole, 'id'>) => {
@@ -299,7 +323,9 @@ function build(
     },
     addVolunteer: (v: Omit<D.Volunteer, 'id' | 'joined'>) => {
       const id = makeId('u')
+      const nextVolunteers = [{ ...v, id, joined: today() }, ...s.volunteers]
       upd((st) => ({ ...st, volunteers: [{ ...v, id, joined: today() }, ...st.volunteers] }), `${v.name} added to the volunteer directory`, 'volunteer')
+      withSbOrg((oid) => sbSaveVolunteerDirectory(oid, nextVolunteers))
       void syncApi('/api/volunteers', 'POST', { id, ...v })
     },
     // ----- logistics
@@ -327,8 +353,9 @@ function build(
       void syncApi('/api/members', 'POST', { id, ...m, orgName: s.org.name, roleName, inviterName: currentUser?.name || s.org.name, appUrl })
     },
     updateMember: (id: string, patch: Partial<D.Member>, text?: string) => {
+      const rolePerms = patch.roleId ? s.roles.find((r) => r.id === patch.roleId)?.perms : undefined
       upd((st) => ({ ...st, members: st.members.map((m) => (m.id === id ? { ...m, ...patch } : m)) }), text, 'team')
-      withSbOrg((orgId) => sbUpdateMember(orgId, id, patch))
+      withSbOrg((orgId) => sbUpdateMember(orgId, id, patch, rolePerms))
       void syncApi(`/api/members/${encodeURIComponent(id)}`, 'PATCH', { ...patch, activityText: text })
     },
     removeMember: (id: string) => {
@@ -339,20 +366,26 @@ function build(
       void syncApi(`/api/members/${encodeURIComponent(id)}`, 'DELETE')
     },
     setPerm: (roleId: string, mod: string, v: 'none' | 'view' | 'manage') => {
+      const nextRoles = s.roles.map((r) => (r.id === roleId ? { ...r, perms: { ...r.perms, [mod]: v } } : r))
       upd((st) => ({ ...st, roles: st.roles.map((r) => (r.id === roleId ? { ...r, perms: { ...r.perms, [mod]: v } } : r)) }))
+      withSbOrg((oid) => sbSaveRoles(oid, nextRoles))
       void syncApi(`/api/roles/${encodeURIComponent(roleId)}/permissions`, 'PATCH', { module: mod, level: v })
     },
     addRole: (name: string, desc: string) => {
       const id = 'role' + Math.random().toString(36).slice(2, 6)
-      upd((st) => ({ ...st, roles: [...st.roles, { id, name, desc, perms: Object.fromEntries(D.MODULES.map((m) => [m, 'none'])) as D.Role['perms'] }] }), `Custom role created: ${name}`, 'team')
+      const nextRole: D.Role = { id, name, desc, perms: Object.fromEntries(D.MODULES.map((m) => [m, 'none'])) as D.Role['perms'] }
+      const nextRoles = [...s.roles, nextRole]
+      upd((st) => ({ ...st, roles: [...st.roles, nextRole] }), `Custom role created: ${name}`, 'team')
+      withSbOrg((oid) => sbSaveRoles(oid, nextRoles))
       void syncApi('/api/roles', 'POST', { id, name, desc })
     },
     updateOrg: (patch: Partial<typeof D.ORG>) => {
+      const created = ensureSbOrg(patch)
       upd((st) => ({ ...st, org: { ...st.org, ...patch } }), 'Organisation profile updated', 'team')
-      if (!ensureSbOrg(patch)) {
+      if (!created) {
         withSbOrg((orgId) => sbUpdateOrg(orgId, patch))
       }
-      if (import.meta.env.DEV) void syncApi('/api/org', 'PATCH', patch)
+      void syncApi('/api/org', 'PATCH', patch)
     },
   }
 }
@@ -365,26 +398,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [isDemo, setIsDemo] = useState<boolean>(false)
   const [authReady, setAuthReady] = useState<boolean>(!isSupabaseEnabled)
   const [currentUser, setCurrentUser] = useState<{ name: string; email: string } | null>(null)
+  const [orgId, setOrgId] = useState<string | null>(null)
   const sbOrgIdRef = useRef<string | null>(null)
   const sbUserRef = useRef<boolean>(false)
   const orgPromiseRef = useRef<Promise<string | null> | null>(null)
+  const sbQueueRef = useRef<Promise<void>>(Promise.resolve())
   const set = useCallback((f: (s: State) => State) => setS(f), [])
 
   const withSbOrg = useCallback((fn: (orgId: string) => Promise<void> | void) => {
     if (!isSupabaseEnabled) return
-    const run = async () => {
-      let oid = sbOrgIdRef.current
-      if (!oid && orgPromiseRef.current) oid = await orgPromiseRef.current
-      if (!oid && sbUserRef.current) {
-        orgPromiseRef.current = bootstrapOrganisation({ name: 'My Organisation' }).then((id) => {
-          if (id) sbOrgIdRef.current = id
-          return id
-        })
-        oid = await orgPromiseRef.current
-      }
-      if (oid) await fn(oid)
-    }
-    void run()
+    sbQueueRef.current = sbQueueRef.current
+      .then(async () => {
+        let oid = sbOrgIdRef.current
+        if (!oid && orgPromiseRef.current) oid = await orgPromiseRef.current
+        if (!oid && sbUserRef.current) {
+          orgPromiseRef.current = bootstrapOrganisation({ name: 'My Organisation' }).then((id) => {
+            if (id) {
+              sbOrgIdRef.current = id
+              setOrgId(id)
+            }
+            return id
+          })
+          oid = await orgPromiseRef.current
+        }
+        if (oid) await fn(oid)
+      })
+      .catch((err) => {
+        console.warn('[withSbOrg]', err)
+      })
   }, [])
 
   const makeId = useCallback((prefix: string) => {
@@ -393,12 +434,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const ensureSbOrg = useCallback((patch: Partial<typeof D.ORG>) => {
-    if (!isSupabaseEnabled || !sbUserRef.current || sbOrgIdRef.current) return false
+    if (!isSupabaseEnabled || !sbUserRef.current || sbOrgIdRef.current || orgPromiseRef.current) return false
     orgPromiseRef.current = bootstrapOrganisation(patch).then((id) => {
-      if (id) sbOrgIdRef.current = id
+      if (id) {
+        sbOrgIdRef.current = id
+        setOrgId(id)
+      }
       return id
     })
     return true
+  }, [])
+
+  const refreshWorkspace = useCallback(async () => {
+    if (!isSupabaseEnabled) return
+    await sbQueueRef.current.catch(() => null)
+    if (orgPromiseRef.current) await orgPromiseRef.current.catch(() => null)
+    let oid = sbOrgIdRef.current
+    if (!oid) {
+      const ctx = await getAuthenticatedOrgContext().catch(() => null)
+      if (ctx?.orgId) {
+        oid = ctx.orgId
+        sbOrgIdRef.current = oid
+        setOrgId(oid)
+      }
+    }
+    if (!oid) return
+    const remote = await fetchSupabaseWorkspace(oid).catch(() => null)
+    if (remote) setS(remote)
   }, [])
 
   useEffect(() => {
@@ -415,15 +477,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             setCurrentUser({ name: ctx.name, email: ctx.email })
             if (ctx.orgId) {
               sbOrgIdRef.current = ctx.orgId
+              setOrgId(ctx.orgId)
               const remote = await fetchSupabaseWorkspace(ctx.orgId)
               if (active && remote) setS(remote)
             } else if (!orgPromiseRef.current) {
               sbOrgIdRef.current = null
+              setOrgId(null)
               setS(initial())
             }
           } else {
             sbUserRef.current = false
             sbOrgIdRef.current = null
+            setOrgId(null)
             setIsDemo(false)
           }
         }
@@ -437,6 +502,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sbUserRef.current = Boolean(session?.user)
       if (!session?.user) {
         sbOrgIdRef.current = null
+        setOrgId(null)
         setCurrentUser(null)
         setS(initial())
       }
@@ -454,8 +520,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [ensureSbOrg])
 
   const store = useMemo(
-    () => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo, authReady, currentUser, setCurrentUser),
-    [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo, authReady, currentUser],
+    () => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, refreshWorkspace, orgId, isDemo, authReady, currentUser, setCurrentUser),
+    [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, refreshWorkspace, orgId, isDemo, authReady, currentUser],
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

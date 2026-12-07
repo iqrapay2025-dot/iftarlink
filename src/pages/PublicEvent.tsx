@@ -67,11 +67,13 @@ function PledgeSheet({ req, eventId, isPreview, onDoneReload, onClose }: { req: 
   const toast = useToast()
   const [f, setF] = useState({ qty: '', name: '', phone: '', email: '', delivery: 'dropoff', ack: false })
   const [err, setErr] = useState<Record<string, string>>({})
+  const [submitErr, setSubmitErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [doneToken, setDoneToken] = useState<string | null>(null)
   const q = Number(f.qty) || 0
 
   const submit = async () => {
+    setSubmitErr('')
     const n: Record<string, string> = {}
     if (!(q > 0)) n.qty = 'Enter how many ' + req.unit + ' you can give'
     if (!f.name.trim()) n.name = 'Please tell the organisers your name'
@@ -103,8 +105,8 @@ function PledgeSheet({ req, eventId, isPreview, onDoneReload, onClose }: { req: 
         const json = await res.json().catch(() => null)
         if (!res.ok) throw new Error(json?.error || 'Could not record pledge')
         manageToken = json?.manageToken || json?.id || ''
-      }
-      if (st.requirements.some((r) => r.id === req.id)) {
+        void st.refreshWorkspace()
+      } else if (st.requirements.some((r) => r.id === req.id)) {
         const localId = st.addPledge({
           reqId: req.id,
           who: f.name.trim(),
@@ -119,7 +121,9 @@ function PledgeSheet({ req, eventId, isPreview, onDoneReload, onClose }: { req: 
       setDoneToken(manageToken || req.id)
       onDoneReload()
     } catch (ex) {
-      toast(ex instanceof Error ? ex.message : 'Could not send pledge', 'error')
+      const msg = ex instanceof Error ? ex.message : 'Could not send pledge'
+      setSubmitErr(msg)
+      toast(msg, 'error')
     } finally {
       setBusy(false)
     }
@@ -155,6 +159,7 @@ function PledgeSheet({ req, eventId, isPreview, onDoneReload, onClose }: { req: 
       desc={`${fmt(req.stillNeeded)} ${req.unit} still needed${req.notes ? ` · ${req.notes}` : ''}`}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => void submit()} size="lg" loading={busy}>Send pledge</Button></>}
     >
+      {submitErr && <Alert tone="error">{submitErr}</Alert>}
       <Field label={`How many ${req.unit}?`} required error={err.qty}><Input type="number" inputMode="numeric" min={1} value={f.qty} invalid={!!err.qty} placeholder="e.g. 20" onChange={(e) => setF({ ...f, qty: e.target.value })} /></Field>
       {req.stillNeeded > 0 && q > req.stillNeeded && <Alert tone="info">That is a little more than is still needed. The organisers will gratefully accept it and decide how best to use the extra.</Alert>}
       {req.stillNeeded === 0 && <Alert tone="info">This item is already fully pledged, but extra is welcome. The organisers will let you know how it can be used.</Alert>}
@@ -175,10 +180,12 @@ function VolunteerSheet({ eventId, roles, isPreview, onDoneReload, onClose }: { 
   const toast = useToast()
   const [f, setF] = useState({ name: '', phone: '', email: '', roles: [] as string[], note: '' })
   const [err, setErr] = useState<Record<string, string>>({})
+  const [submitErr, setSubmitErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
 
   const submit = async () => {
+    setSubmitErr('')
     const n: Record<string, string> = {}
     if (!f.name.trim()) n.name = 'Please enter your name'
     if (!f.phone.trim()) n.phone = 'A phone number lets the coordinator confirm your shift'
@@ -203,14 +210,16 @@ function VolunteerSheet({ eventId, roles, isPreview, onDoneReload, onClose }: { 
         })
         const json = await res.json().catch(() => null)
         if (!res.ok) throw new Error(json?.error || 'Could not submit registration')
-      }
-      if (st.vroles.some((r) => f.roles.includes(r.id))) {
+        void st.refreshWorkspace()
+      } else if (st.vroles.some((r) => f.roles.includes(r.id))) {
         st.addVolunteerSignup({ name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim(), roleIds: f.roles })
       }
       setDone(true)
       onDoneReload()
     } catch (ex) {
-      toast(ex instanceof Error ? ex.message : 'Could not register interest', 'error')
+      const msg = ex instanceof Error ? ex.message : 'Could not register interest'
+      setSubmitErr(msg)
+      toast(msg, 'error')
     } finally {
       setBusy(false)
     }
@@ -230,6 +239,7 @@ function VolunteerSheet({ eventId, roles, isPreview, onDoneReload, onClose }: { 
 
   return (
     <Modal open onClose={onClose} title="Volunteer for this iftar" desc="Choose the shifts you can help with." footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button size="lg" loading={busy} disabled={roles.length === 0} onClick={() => void submit()}>Register interest</Button></>}>
+      {submitErr && <Alert tone="error">{submitErr}</Alert>}
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Your name" required error={err.name}><Input value={f.name} invalid={!!err.name} placeholder="e.g. Abdullahi Yusuf" onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="Phone or WhatsApp" required error={err.phone} hint="Only volunteer coordinators can see this."><Input type="tel" inputMode="tel" value={f.phone} invalid={!!err.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+234 80x xxx xxxx" /></Field>

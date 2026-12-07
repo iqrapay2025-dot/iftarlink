@@ -1,4 +1,4 @@
-import { parseBody } from './_auth.mjs'
+import { checkRateLimit, parseBody } from './_auth.mjs'
 import { sendContactFormEmail } from '../server/email.mjs'
 
 export default async function handler(req, res) {
@@ -7,6 +7,9 @@ export default async function handler(req, res) {
   }
 
   try {
+    if (!(await checkRateLimit(req, 'public_contact', 10, 300_000))) {
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' })
+    }
     const b = await parseBody(req)
     const name = String(b?.name || '').trim()
     const email = String(b?.email || '').trim()

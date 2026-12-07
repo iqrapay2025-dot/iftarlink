@@ -130,12 +130,13 @@ export async function bootstrapOrganisation(patch: Partial<typeof D.ORG>): Promi
 export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceState | null> {
   if (!supabase || !isUuid(orgId)) return null
 
-  const [orgRes, progRes, evRes, reqRes, contribRes, vroleRes, sigRes, taskRes, memRes, actRes] = await Promise.all([
+  const [orgRes, progRes, evRes, reqRes, contribRes, delivRes, vroleRes, sigRes, taskRes, memRes, actRes] = await Promise.all([
     supabase.from('organisations').select('*').eq('id', orgId).maybeSingle(),
     supabase.from('ramadan_programmes').select('*').eq('organisation_id', orgId).order('start_date', { ascending: false }),
     supabase.from('iftar_events').select('*').eq('organisation_id', orgId).order('event_date', { ascending: true }),
     supabase.from('food_requirements').select('*').eq('organisation_id', orgId),
     supabase.from('contributions').select('*').eq('organisation_id', orgId).order('created_at', { ascending: false }),
+    supabase.from('contribution_deliveries').select('*').eq('organisation_id', orgId).order('scheduled_date', { ascending: true }),
     supabase.from('volunteer_roles').select('*').eq('organisation_id', orgId),
     supabase.from('volunteer_signups').select('*').eq('organisation_id', orgId),
     supabase.from('logistics_tasks').select('*').eq('organisation_id', orgId).order('created_at', { ascending: false }),
@@ -149,6 +150,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
   const bd = o.bank_details && typeof o.bank_details === 'object' ? (o.bank_details as Record<string, unknown>) : {}
   const eventFlyers = (bd.eventFlyers && typeof bd.eventFlyers === 'object' ? bd.eventFlyers : {}) as Record<string, string>
   const vp = (bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}) as Partial<typeof D.ORG.verificationProof>
+  const rawNotifs = (bd.notifPrefs && typeof bd.notifPrefs === 'object' ? bd.notifPrefs : {}) as Partial<NonNullable<typeof D.ORG.notifPrefs>>
 
   const org: typeof D.ORG = {
     name: o.name,
@@ -165,6 +167,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     flyerUrl: (bd.flyerUrl as string | undefined) || '',
     eventFlyers,
     verificationProof: { ...D.ORG.verificationProof, ...vp },
+    notifPrefs: { ...D.ORG.notifPrefs!, ...rawNotifs },
     plan: {
       tier: (o.plan_tier || 'free') as 'free' | 'pro' | 'enterprise',
       status: (o.plan_status || 'active') as 'active' | 'trial' | 'sponsored',
@@ -305,13 +308,72 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     kind: a.kind,
   }))
 
+  const allDelivs = delivRes.data || []
+  const sponsorships: D.Sponsorship[] = allContribs
+    .filter((c) => c.kind === 'recurring_sponsorship')
+    .map((c) => {
+      let meta: Record<string, unknown> = {}
+      try {
+        const parsed = typeof c.notes === 'string' && c.notes.trim().startsWith('{') ? JSON.parse(c.notes) : null
+        if (parsed && typeof parsed === 'object') meta = parsed as Record<string, unknown>
+      } catch {
+        meta = {}
+      }
+      const entries: D.Entry[] = allDelivs
+        .filter((d) => d.contribution_id === c.id)
+        .map((d) => ({
+          eventId: (d.event_id as string) || '',
+          qty: Number(d.expected_qty || 0),
+          actual: d.actual_qty !== null && d.actual_qty !== undefined ? Number(d.actual_qty) : null,
+          status: (d.receipt_status || 'expected') as D.DeliveryStatus,
+          batch: String(d.batch_key || d.scheduled_date || ''),
+        }))
+      const mappedStatus: D.Sponsorship['status'] =
+        c.status === 'changed'
+          ? 'changed'
+          : c.status === 'withdrawn' || c.status === 'cancelled'
+            ? 'withdrawn'
+            : c.status === 'received'
+              ? 'completed'
+              : 'active'
+      return {
+        id: c.id,
+        sponsor: c.contributor_name || '',
+        phone: c.contributor_phone || '',
+        email: c.contributor_email || '',
+        item: String(meta.item || 'Supplies'),
+        unit: String(meta.unit || 'units'),
+        category: String(meta.category || 'Staples'),
+        arrangement: (meta.arrangement === 'bulk' || meta.arrangement === 'daily' || meta.arrangement === 'periodic' ? meta.arrangement : 'bulk'),
+        status: mappedStatus,
+        entries,
+        changes: Array.isArray(meta.changes) ? (meta.changes as { date: string; text: string }[]) : [],
+        note: typeof meta.note === 'string' ? meta.note : (typeof c.notes === 'string' && !c.notes.trim().startsWith('{') ? c.notes : ''),
+      }
+    })
+
+  const rawDir = Array.isArray(bd.volunteerDirectory) ? (bd.volunteerDirectory as D.Volunteer[]) : []
+  for (const dv of rawDir) {
+    const key = dv.phone || dv.id
+    if (key && !volMap.has(key)) {
+      volMap.set(key, dv)
+    }
+  }
+
+  const rawCustomRoles = Array.isArray(bd.customRoles) ? (bd.customRoles as D.Role[]) : []
+  const rolePerms = bd.rolePerms && typeof bd.rolePerms === 'object' ? (bd.rolePerms as Record<string, D.Role['perms']>) : {}
+  const baseRoles = D.roles.map((r) => (rolePerms[r.id] ? { ...r, perms: { ...r.perms, ...rolePerms[r.id] } } : r))
+  const extraRoles = rawCustomRoles
+    .filter((cr) => cr && cr.id && !baseRoles.some((br) => br.id === cr.id))
+    .map((cr) => (rolePerms[cr.id] ? { ...cr, perms: { ...cr.perms, ...rolePerms[cr.id] } } : cr))
+
   return {
     org,
     programmes,
     events,
     requirements,
     contributions,
-    sponsorships: [],
+    sponsorships,
     financials,
     vroles,
     volunteers: Array.from(volMap.values()),
@@ -319,7 +381,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     tasks,
     activity,
     members,
-    roles: D.roles,
+    roles: [...baseRoles, ...extraRoles],
   }
 }
 
@@ -335,7 +397,8 @@ export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
     patch.logoUrl !== undefined ||
     patch.flyerUrl !== undefined ||
     patch.eventFlyers !== undefined ||
-    patch.verificationProof !== undefined
+    patch.verificationProof !== undefined ||
+    patch.notifPrefs !== undefined
   ) {
     const { data: existing } = await supabase.from('organisations').select('bank_details').eq('id', orgId).maybeSingle()
     const prev = existing?.bank_details && typeof existing.bank_details === 'object' ? (existing.bank_details as Record<string, unknown>) : {}
@@ -347,6 +410,7 @@ export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
       ...(patch.flyerUrl !== undefined ? { flyerUrl: patch.flyerUrl } : {}),
       ...(patch.eventFlyers !== undefined ? { eventFlyers: { ...prevFlyers, ...patch.eventFlyers } } : {}),
       ...(patch.verificationProof !== undefined ? { verificationProof: patch.verificationProof } : {}),
+      ...(patch.notifPrefs !== undefined ? { notifPrefs: patch.notifPrefs } : {}),
     }
   }
   const { error } = await supabase
@@ -639,12 +703,13 @@ export async function sbAddMember(orgId: string, id: string, m: Omit<D.Member, '
   logErr('addMember', error)
 }
 
-export async function sbUpdateMember(orgId: string, id: string, patch: Partial<D.Member>) {
+export async function sbUpdateMember(orgId: string, id: string, patch: Partial<D.Member>, rolePermissions?: Record<string, string>) {
   if (!supabase || !isUuid(orgId) || !isUuid(id)) return
   const { error } = await supabase
     .from('organisation_members')
     .update({
       ...(patch.roleId !== undefined ? { role_key: patch.roleId } : {}),
+      ...(rolePermissions !== undefined ? { permissions: rolePermissions } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
       ...(patch.modules !== undefined ? { modules: patch.modules } : {}),
     })
@@ -657,6 +722,174 @@ export async function sbRemoveMember(orgId: string, id: string) {
   if (!supabase || !isUuid(orgId) || !isUuid(id)) return
   const { error } = await supabase.from('organisation_members').delete().eq('id', id).eq('organisation_id', orgId)
   logErr('removeMember', error)
+}
+
+export async function sbAddSponsorship(orgId: string, id: string, sp: Omit<D.Sponsorship, 'id'>) {
+  if (!supabase || !isUuid(orgId) || !isUuid(id)) return
+  const pledgedTotal = sp.entries.filter((e) => e.status !== 'cancelled').reduce((a, e) => a + e.qty, 0)
+  const dbStatus = sp.status === 'active' ? 'confirmed' : sp.status === 'completed' ? 'received' : sp.status
+  const meta = JSON.stringify({
+    __sp: 1,
+    item: sp.item,
+    unit: sp.unit,
+    category: sp.category,
+    arrangement: sp.arrangement,
+    note: sp.note || '',
+    changes: sp.changes || [],
+  })
+  const { error } = await supabase.from('contributions').insert({
+    id,
+    organisation_id: orgId,
+    kind: 'recurring_sponsorship',
+    contributor_name: sp.sponsor,
+    contributor_phone: sp.phone || '',
+    contributor_email: sp.email || '',
+    pledged_qty: pledgedTotal,
+    received_qty: 0,
+    status: dbStatus,
+    source: 'organiser',
+    notes: meta,
+  })
+  logErr('addSponsorship', error)
+  if (!error && sp.entries.length) {
+    const todayFallback = D.todayIso()
+    const rows = sp.entries.map((e) => ({
+      organisation_id: orgId,
+      contribution_id: id,
+      event_id: isUuid(e.eventId) ? e.eventId : null,
+      scheduled_date: /^\d{4}-\d{2}-\d{2}$/.test(e.batch) ? e.batch : todayFallback,
+      expected_qty: e.qty,
+      actual_qty: e.actual,
+      batch_key: e.batch,
+      receipt_status: e.status,
+    }))
+    const { error: delErr } = await supabase.from('contribution_deliveries').insert(rows)
+    logErr('addSponsorshipDeliveries', delErr)
+  }
+}
+
+export async function sbRecordSponsorshipDelivery(orgId: string, spId: string, updatedSp: D.Sponsorship, batch: string) {
+  if (!supabase || !isUuid(orgId) || !isUuid(spId)) return
+  const todayStr = D.todayIso()
+  const batchEntries = updatedSp.entries.filter((e) => e.batch === batch && e.status !== 'cancelled')
+  for (const e of batchEntries) {
+    let q = supabase
+      .from('contribution_deliveries')
+      .update({
+        actual_qty: e.actual,
+        actual_date: todayStr,
+        receipt_status: e.status,
+      })
+      .eq('organisation_id', orgId)
+      .eq('contribution_id', spId)
+      .eq('batch_key', batch)
+    if (isUuid(e.eventId)) q = q.eq('event_id', e.eventId)
+    const { error } = await q
+    logErr('recordDeliveryEntry', error)
+  }
+  const receivedTotal = updatedSp.entries.reduce((a, e) => a + (e.actual ?? 0), 0)
+  const meta = JSON.stringify({
+    __sp: 1,
+    item: updatedSp.item,
+    unit: updatedSp.unit,
+    category: updatedSp.category,
+    arrangement: updatedSp.arrangement,
+    note: updatedSp.note || '',
+    changes: updatedSp.changes || [],
+  })
+  const { error: pErr } = await supabase
+    .from('contributions')
+    .update({ received_qty: receivedTotal, notes: meta })
+    .eq('id', spId)
+    .eq('organisation_id', orgId)
+  logErr('recordDeliveryParent', pErr)
+}
+
+export async function sbUpdateSponsorship(orgId: string, spId: string, updatedSp: D.Sponsorship) {
+  if (!supabase || !isUuid(orgId) || !isUuid(spId)) return
+  const dbStatus = updatedSp.status === 'active' ? 'confirmed' : updatedSp.status === 'completed' ? 'received' : updatedSp.status
+  const pledgedTotal = updatedSp.entries.filter((e) => e.status !== 'cancelled').reduce((a, e) => a + e.qty, 0)
+  const receivedTotal = updatedSp.entries.reduce((a, e) => a + (e.actual ?? 0), 0)
+  const meta = JSON.stringify({
+    __sp: 1,
+    item: updatedSp.item,
+    unit: updatedSp.unit,
+    category: updatedSp.category,
+    arrangement: updatedSp.arrangement,
+    note: updatedSp.note || '',
+    changes: updatedSp.changes || [],
+  })
+  const { error } = await supabase
+    .from('contributions')
+    .update({
+      status: dbStatus,
+      pledged_qty: pledgedTotal,
+      received_qty: receivedTotal,
+      notes: meta,
+    })
+    .eq('id', spId)
+    .eq('organisation_id', orgId)
+  logErr('updateSponsorship', error)
+  for (const e of updatedSp.entries) {
+    let q = supabase
+      .from('contribution_deliveries')
+      .update({ expected_qty: e.qty, receipt_status: e.status })
+      .eq('organisation_id', orgId)
+      .eq('contribution_id', spId)
+      .eq('batch_key', e.batch)
+    if (isUuid(e.eventId)) q = q.eq('event_id', e.eventId)
+    const { error: eErr } = await q
+    logErr('updateSponsorshipEntry', eErr)
+  }
+}
+
+export async function sbAssignVolunteer(orgId: string, signupId: string, volunteer: D.Volunteer, roleId: string) {
+  if (!supabase || !isUuid(orgId) || !isUuid(roleId)) return
+  if (volunteer.phone) {
+    await supabase
+      .from('volunteer_signups')
+      .delete()
+      .eq('organisation_id', orgId)
+      .eq('role_id', roleId)
+      .eq('volunteer_phone', volunteer.phone)
+  }
+  const { error } = await supabase.from('volunteer_signups').insert({
+    ...(isUuid(signupId) ? { id: signupId } : {}),
+    organisation_id: orgId,
+    role_id: roleId,
+    volunteer_name: volunteer.name,
+    volunteer_phone: volunteer.phone || '',
+    volunteer_email: volunteer.email || '',
+    area: volunteer.area || '',
+    availability: volunteer.availability || ['Any evening'],
+    status: 'confirmed',
+  })
+  logErr('assignVolunteer', error)
+}
+
+export async function sbSaveVolunteerDirectory(orgId: string, volunteers: D.Volunteer[]) {
+  if (!supabase || !isUuid(orgId)) return
+  const { data: existing } = await supabase.from('organisations').select('bank_details').eq('id', orgId).maybeSingle()
+  const prev = existing?.bank_details && typeof existing.bank_details === 'object' ? (existing.bank_details as Record<string, unknown>) : {}
+  const { error } = await supabase
+    .from('organisations')
+    .update({ bank_details: { ...prev, volunteerDirectory: volunteers } })
+    .eq('id', orgId)
+  logErr('saveVolunteerDirectory', error)
+}
+
+export async function sbSaveRoles(orgId: string, roles: D.Role[]) {
+  if (!supabase || !isUuid(orgId)) return
+  const builtInIds = new Set(D.roles.map((r) => r.id))
+  const customRoles = roles.filter((r) => !builtInIds.has(r.id))
+  const rolePerms = Object.fromEntries(roles.map((r) => [r.id, r.perms]))
+  const { data: existing } = await supabase.from('organisations').select('bank_details').eq('id', orgId).maybeSingle()
+  const prev = existing?.bank_details && typeof existing.bank_details === 'object' ? (existing.bank_details as Record<string, unknown>) : {}
+  const { error } = await supabase
+    .from('organisations')
+    .update({ bank_details: { ...prev, customRoles, rolePerms } })
+    .eq('id', orgId)
+  logErr('saveRoles', error)
 }
 
 export async function sbLogActivity(orgId: string, text: string, kind: D.Activity['kind']) {

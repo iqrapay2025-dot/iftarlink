@@ -95,3 +95,57 @@ export async function isVercelAdmin(req) {
 
   return false
 }
+
+const localRateStore = new Map()
+
+function getClientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  return fwd || String(req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown')
+}
+
+/**
+ * Distributed-ready rate limiter for Vercel serverless handlers.
+ * Uses Upstash Redis REST API when configured; falls back cleanly to warm-instance windowing.
+ */
+export async function checkRateLimit(req, bucket, limit = 20, windowMs = 60_000) {
+  const ip = getClientIp(req)
+  const key = `rl:${bucket}:${ip}`
+  const upstashUrl = String(process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '')
+  const upstashToken = String(process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
+
+  if (upstashUrl && upstashToken) {
+    try {
+      const res = await fetch(`${upstashUrl}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${upstashToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([
+          ['INCR', key],
+          ['PEXPIRE', key, String(windowMs), 'NX'],
+        ]),
+      })
+      if (res.ok) {
+        const data = await res.json().catch(() => null)
+        const count = Number(data?.[0]?.result ?? 0)
+        if (count > limit) return false
+        return true
+      }
+    } catch {
+      // Fallback safely to in-memory windowing if Redis is temporarily unreachable
+    }
+  }
+
+  const now = Date.now()
+  const cutoff = now - windowMs
+  const list = (localRateStore.get(key) || []).filter((t) => t > cutoff)
+  if (list.length >= limit) {
+    localRateStore.set(key, list)
+    return false
+  }
+  list.push(now)
+  localRateStore.set(key, list)
+  if (localRateStore.size > 5000) localRateStore.clear()
+  return true
+}

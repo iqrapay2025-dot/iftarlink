@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { isSupabaseEnabled, supabase } from './supabase'
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
   if (!supabase) return {}
@@ -44,7 +44,7 @@ const PROD_EMAIL_ENDPOINTS = new Set([
 ])
 
 export function syncApi(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) {
-  if (!import.meta.env.DEV && !PROD_EMAIL_ENDPOINTS.has(path)) {
+  if ((isSupabaseEnabled || !import.meta.env.DEV) && !PROD_EMAIL_ENDPOINTS.has(path)) {
     return Promise.resolve()
   }
 
@@ -58,25 +58,84 @@ export function syncApi(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?
 }
 
 const ALLOWED_LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+const ALLOWED_PROOF_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf'])
 const MAX_LOGO_BYTES = 2 * 1024 * 1024
 
-/** Validate and read a PNG/JPG/WebP logo file (up to 2 MB) into a data URL. */
-export function readLogoFile(file: File): Promise<string> {
+function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!ALLOWED_LOGO_TYPES.has(file.type)) {
-      reject(new Error('Please upload a PNG, JPG, or WebP image'))
-      return
-    }
-    if (file.size === 0 || file.size > MAX_LOGO_BYTES) {
-      reject(new Error('Image size must be under 2 MB'))
-      return
-    }
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') resolve(reader.result)
-      else reject(new Error('Could not read the selected image'))
+      else reject(new Error('Could not read the selected file'))
     }
-    reader.onerror = () => reject(new Error('Could not read the selected image'))
+    reader.onerror = () => reject(new Error('Could not read the selected file'))
     reader.readAsDataURL(file)
   })
+}
+
+/** Validate and read a PNG/JPG/WebP logo file (up to 2 MB) into a data URL. */
+export function readLogoFile(file: File): Promise<string> {
+  if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+    return Promise.reject(new Error('Please upload a PNG, JPG, or WebP image'))
+  }
+  if (file.size === 0 || file.size > MAX_LOGO_BYTES) {
+    return Promise.reject(new Error('Image size must be under 2 MB'))
+  }
+  return readFileAsDataUrl(file)
+}
+
+/**
+ * Upload an organisation asset (logo, flyer, event flyer, or verification proof)
+ * to Supabase Storage when configured, falling back to a validated data URL.
+ */
+export async function uploadOrgAsset(
+  file: File,
+  kind: 'logo' | 'flyer' | 'event-flyer' | 'proof',
+  orgId?: string | null,
+): Promise<string> {
+  const allowed = kind === 'proof' ? ALLOWED_PROOF_TYPES : ALLOWED_LOGO_TYPES
+  if (!allowed.has(file.type)) {
+    throw new Error(kind === 'proof' ? 'Please upload a PNG, JPG, WebP image or PDF' : 'Please upload a PNG, JPG, or WebP image')
+  }
+  if (file.size === 0 || file.size > MAX_LOGO_BYTES) {
+    throw new Error('File size must be under 2 MB')
+  }
+
+  if (isSupabaseEnabled && supabase && orgId) {
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : file.type === 'application/pdf' ? 'pdf' : 'jpg'
+    const bucket = kind === 'proof' ? 'verification-docs' : 'public-assets'
+    const objectPath = `${orgId}/${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`
+    try {
+      const { error } = await supabase.storage.from(bucket).upload(objectPath, file, {
+        contentType: file.type,
+        upsert: true,
+      })
+      if (!error) {
+        if (bucket === 'public-assets') {
+          const { data } = supabase.storage.from(bucket).getPublicUrl(objectPath)
+          if (data?.publicUrl) return data.publicUrl
+        } else {
+          return `storage://verification-docs/${objectPath}`
+        }
+      }
+    } catch {
+      // Fallback safely to base64 data URL if storage bucket/policy isn't applied yet
+    }
+  }
+
+  return readFileAsDataUrl(file)
+}
+
+/** Resolve a private `storage://verification-docs/...` reference into a short-lived signed URL. */
+export async function resolvePrivateAssetUrl(ref: string): Promise<string> {
+  if (!ref || !ref.startsWith('storage://verification-docs/') || !isSupabaseEnabled || !supabase) {
+    return ref
+  }
+  const objectPath = ref.slice('storage://verification-docs/'.length)
+  try {
+    const { data } = await supabase.storage.from('verification-docs').createSignedUrl(objectPath, 3600)
+    return data?.signedUrl || ref
+  } catch {
+    return ref
+  }
 }
