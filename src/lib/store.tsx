@@ -230,7 +230,7 @@ function build(
         for (const vr of rolesCopied) await sbAddVRole(orgId, vr.id, vr)
       })
       void syncApi('/api/events', 'POST', { event: { ...e, id }, copyFrom, copyRoles, copyReqs })
-      if (e.flyerUrl) void syncApi('/api/org', 'PATCH', { eventFlyers: nextEventFlyers })
+      if (e.flyerUrl && import.meta.env.DEV) void syncApi('/api/org', 'PATCH', { eventFlyers: nextEventFlyers })
       return id
     },
     updateEvent: (id: string, patch: Partial<D.IftarEvent>) => {
@@ -247,7 +247,7 @@ function build(
         if (nextEventFlyers) await sbUpdateOrg(orgId, { eventFlyers: nextEventFlyers })
       })
       void syncApi(`/api/events/${encodeURIComponent(id)}`, 'PATCH', patch)
-      if (nextEventFlyers) void syncApi('/api/org', 'PATCH', { eventFlyers: nextEventFlyers })
+      if (nextEventFlyers && import.meta.env.DEV) void syncApi('/api/org', 'PATCH', { eventFlyers: nextEventFlyers })
       return affected
     },
     addProgramme: (p: Omit<D.Programme, 'id'>) => {
@@ -341,7 +341,7 @@ function build(
       if (!ensureSbOrg(patch)) {
         withSbOrg((orgId) => sbUpdateOrg(orgId, patch))
       }
-      void syncApi('/api/org', 'PATCH', patch)
+      if (import.meta.env.DEV) void syncApi('/api/org', 'PATCH', patch)
     },
   }
 }
