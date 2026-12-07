@@ -1,19 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowUpRight, CalendarRange, ChevronDown, ExternalLink, LayoutDashboard, Menu as MenuIcon, ShieldCheck, Users, X } from 'lucide-react'
+import { ArrowUpRight, CalendarRange, ChevronDown, LayoutDashboard, Menu as MenuIcon, ShieldCheck, Users, X } from 'lucide-react'
 import { Button, Logo, Reveal, cn, useExit } from './ui'
 import { Link, NavLink } from '../lib/router'
-
-export const IMG = { hero: '/img-hero.jpg', serve: '/img-serve.jpg', kitchen: '/img-kitchen.jpg', delivery: '/img-delivery.jpg', committee: '/img-committee.jpg', dates: '/img-dates.jpg' }
-
-export function Photo({ src, alt, className, pos = 'center' }: { src: string; alt: string; className?: string; pos?: string }) {
-  return <img src={src} alt={alt} loading="lazy" className={cn('object-cover w-full h-full transition-transform duration-500', className)} style={{ objectPosition: pos }} />
-}
 
 const dd = [
   [LayoutDashboard, 'Features', 'Everything a Ramadan committee needs', '/features'],
   [CalendarRange, 'How it works', 'From setup to the last iftar', '/how-it-works'],
-  [ExternalLink, 'Sample public event page', 'What contributors see', '/e/e13'],
-  [Users, 'Demo workspace', 'Explore with sample data', '/app'],
+  [ShieldCheck, 'Trust & privacy', 'Donor privacy and verification rules', '/trust'],
+  [Users, 'Workspace', 'Open your organisation workspace', '/app'],
 ] as const
 
 export function SiteNav({ path }: { path: string }) {
@@ -115,10 +109,9 @@ export function SiteFooter() {
         <p className="mt-4 inline-flex items-center gap-1.5 text-xs"><ShieldCheck size={14} />Free core coordination · Nigeria-first</p></div>
       <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-x-8 sm:gap-x-14 gap-y-6 w-full sm:w-auto">
         {col('Product', [['Features', '/features'], ['How it works', '/how-it-works'], ['For organisations', '/organisations'], ['Plans & sustainability', '/plans']])}
-        {col('Trust', [['Trust & privacy', '/trust'], ['Terms & conditions', '/terms'], ['Help & contact', '/contact'], ['Sample event page', '/e/e13']])}
-        {col('Account', [['Sign in', '/signin'], ['Register organisation', '/signup'], ['Demo workspace', '/app']])}
+        {col('Trust', [['Trust & privacy', '/trust'], ['Terms & conditions', '/terms'], ['Help & contact', '/contact']])}
+        {col('Account', [['Sign in', '/signin'], ['Register organisation', '/signup'], ['Workspace', '/app']])}
       </div>
-      <p className="w-full text-xs">Al-Huda Islamic Centre and all names, quantities and amounts shown in this prototype are fictional demonstration data.</p>
     </footer>
   )
 }
@@ -132,18 +125,17 @@ export function SiteLayout({ path, children }: { path: string; children: ReactNo
   )
 }
 
-export function PageHero({ eyebrow, title, desc, image, pos, children }: { eyebrow: string; title: string; desc: string; image?: string; pos?: string; children?: ReactNode }) {
+export function PageHero({ eyebrow, title, desc, children }: { eyebrow: string; title: string; desc: string; children?: ReactNode }) {
   return (
     <section className="relative bg-pine-900 text-white overflow-hidden">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_80%_100%,rgba(63,200,120,.3),transparent_60%)]" aria-hidden />
-      <div className={cn('relative px-4 sm:px-10 lg:px-12 pt-24 sm:pt-32 pb-12 sm:pb-16 grid gap-10 items-center', image && 'md:grid-cols-[1.1fr_0.9fr]')}>
-        <div>
+      <div className="relative px-4 sm:px-10 lg:px-12 pt-24 sm:pt-32 pb-12 sm:pb-16">
+        <div className="max-w-3xl">
           <p className="anim-rise text-[11px] font-semibold tracking-widest uppercase text-mint">{eyebrow}</p>
           <h1 style={{ animationDelay: '100ms' }} className="anim-rise text-[26px] sm:text-5xl font-bold leading-[1.12] tracking-tight text-balance mt-3 text-ivory-50">{title}</h1>
-          <p style={{ animationDelay: '200ms' }} className="anim-rise text-sm sm:text-base text-white/80 mt-3.5 sm:mt-4 max-w-xl leading-relaxed">{desc}</p>
+          <p style={{ animationDelay: '200ms' }} className="anim-rise text-sm sm:text-base text-white/80 mt-3.5 sm:mt-4 max-w-2xl leading-relaxed">{desc}</p>
           {children && <div style={{ animationDelay: '300ms' }} className="anim-rise mt-7 flex gap-3 flex-wrap">{children}</div>}
         </div>
-        {image && <div style={{ animationDelay: '250ms' }} className="anim-rise"><div className="rounded-xl overflow-hidden aspect-[4/3] shadow-[0_0_60px_rgba(134,240,180,.3)] rotate-1 hover:rotate-0 transition-transform duration-500"><Photo src={image} pos={pos} alt="" className="hover:scale-105" /></div></div>}
       </div>
     </section>
   )
@@ -164,7 +156,7 @@ export function CtaBand({ title = 'Ready for this Ramadan?', desc = 'Set up in a
     <section className="px-3 sm:px-6 pb-6 pt-4">
       <Reveal><div className="rounded-xl bg-gold-400 p-6 sm:p-8 md:p-12 flex flex-wrap items-center justify-between gap-6">
         <div><h2 className="text-2xl sm:text-3xl font-bold text-pine-950">{title}</h2><p className="text-pine-900/80 mt-2">{desc}</p></div>
-        <div className="flex gap-3 flex-wrap"><Button size="lg" to="/signup">Get started free</Button><Button size="lg" variant="secondary" to="/app">View demo</Button></div>
+        <div className="flex gap-3 flex-wrap"><Button size="lg" to="/signup">Get started free</Button><Button size="lg" variant="secondary" to="/signin">Sign in</Button></div>
       </div></Reveal>
     </section>
   )

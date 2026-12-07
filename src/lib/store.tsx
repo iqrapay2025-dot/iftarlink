@@ -36,10 +36,36 @@ type State = {
   vroles: D.VRole[]; volunteers: D.Volunteer[]; signups: D.Signup[]; tasks: D.Task[]
   activity: D.Activity[]; members: D.Member[]; roles: D.Role[]
 }
-const initial = (): State => structuredClone({
-  org: D.ORG, programmes: D.programmes, events: D.events, requirements: D.requirements, contributions: D.contributions,
-  sponsorships: D.sponsorships, financials: D.financials, vroles: D.vroles, volunteers: D.volunteers, signups: D.signups,
-  tasks: D.tasks, activity: D.activity, members: D.members, roles: D.roles,
+const initial = (): State => ({
+  org: {
+    name: '',
+    slug: '',
+    address: '',
+    city: '',
+    country: 'Nigeria',
+    phone: '',
+    email: '',
+    timezone: 'Africa/Lagos',
+    currency: 'NGN',
+    locale: 'en-NG',
+    logoUrl: '',
+    plan: { tier: 'free', status: 'active', sponsoredBy: null },
+    verification: 'unverified',
+    bank: { bank: '', name: '', number: '' },
+  },
+  programmes: [],
+  events: [],
+  requirements: [],
+  contributions: [],
+  sponsorships: [],
+  financials: [],
+  vroles: [],
+  volunteers: [],
+  signups: [],
+  tasks: [],
+  activity: [],
+  members: [],
+  roles: structuredClone(D.roles),
 })
 
 export interface ReqStats { pledged: number; received: number; stillNeeded: number; surplus: number; toReceive: number }
@@ -51,6 +77,8 @@ function build(
   makeId: (prefix: string) => string,
   ensureSbOrg: (patch: Partial<typeof D.ORG>) => boolean,
   isDemo: boolean,
+  currentUser: { name: string; email: string } | null,
+  setCurrentUser: (u: { name: string; email: string } | null) => void,
 ) {
   const log = (text: string, kind: D.Activity['kind']) => (st: State): State => ({ ...st, activity: [{ id: 'a' + Math.random(), text, time: 'Just now', kind }, ...st.activity] })
   const upd = (f: (s: State) => State, text?: string, kind?: D.Activity['kind']) => {
@@ -90,7 +118,7 @@ function build(
   }
 
   return {
-    ...s, isDemo, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
+    ...s, isDemo, currentUser, setCurrentUser, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
     eventName: (id: string) => s.events.find((e) => e.id === id)?.name ?? 'Whole programme',
     // ----- contributions
     addPledge: (p: { reqId: string; who: string; phone: string; qty: number; source: 'public' | 'organiser'; delivery?: string; anonymous?: boolean; autoConfirm?: boolean; received?: number }) => {
@@ -297,7 +325,8 @@ export type Store = ReturnType<typeof build>
 const Ctx = createContext<Store | null>(null)
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [s, setS] = useState<State>(initial)
-  const [isDemo, setIsDemo] = useState<boolean>(true)
+  const [isDemo, setIsDemo] = useState<boolean>(false)
+  const [currentUser, setCurrentUser] = useState<{ name: string; email: string } | null>(null)
   const sbOrgIdRef = useRef<string | null>(null)
   const sbUserRef = useRef<boolean>(false)
   const orgPromiseRef = useRef<Promise<string | null> | null>(null)
@@ -335,7 +364,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!active) return
         if (ctx) {
           sbUserRef.current = true
-          if (active) setIsDemo(false)
+          if (active) {
+            setIsDemo(false)
+            setCurrentUser({ name: ctx.name, email: ctx.email })
+          }
           if (ctx.orgId) {
             sbOrgIdRef.current = ctx.orgId
             const remote = await fetchSupabaseWorkspace(ctx.orgId)
@@ -345,43 +377,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }
           } else {
             sbOrgIdRef.current = null
-            // Reset onboarding-ready empty state for newly signed-up Supabase users before onboarding
-            setS({
-              ...initial(),
-              programmes: [],
-              events: [],
-              requirements: [],
-              contributions: [],
-              sponsorships: [],
-              financials: [],
-              vroles: [],
-              volunteers: [],
-              signups: [],
-              tasks: [],
-              members: [],
-              activity: [],
-            })
+            setS(initial())
             return
           }
         } else {
           sbUserRef.current = false
           sbOrgIdRef.current = null
-          if (active) setIsDemo(true)
+          if (active) {
+            setIsDemo(false)
+          }
         }
       }
-      apiFetch<State>('/api/workspace')
-        .then((remote) => {
-          if (active && remote?.org) setS(remote)
-        })
-        .catch(() => {
-          // Offline / static build fallback keeps seeded demo state active
-        })
+      // Keep clean empty state unless signed into a persisted session
     }
 
     void hydrate()
     const sub = supabase?.auth.onAuthStateChange((_event, session) => {
       sbUserRef.current = Boolean(session?.user)
-      if (!session?.user) sbOrgIdRef.current = null
+      if (!session?.user) {
+        sbOrgIdRef.current = null
+        setCurrentUser(null)
+        setS(initial())
+      }
       void hydrate()
     })
     return () => {
@@ -391,11 +408,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const wrappedEnsureSbOrg = useCallback((patch: Partial<typeof D.ORG>) => {
-    if (patch.name && patch.name.trim() && patch.name.trim() !== D.ORG.name) setIsDemo(false)
+    if (patch.name && patch.name.trim()) setIsDemo(false)
     return ensureSbOrg(patch)
   }, [ensureSbOrg])
 
-  const store = useMemo(() => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo), [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo])
+  const store = useMemo(
+    () => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo, currentUser, setCurrentUser),
+    [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo, currentUser],
+  )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
 export const useStore = () => useContext(Ctx)!

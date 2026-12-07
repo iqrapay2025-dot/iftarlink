@@ -6,7 +6,7 @@
     "icon": "/favicon.png?v=2"
   },
   "openGraph": {
-    "image": "https://iftarlink.vercel.app/img-hero.jpg"
+    "image": "https://iftarlink.vercel.app/favicon.png"
   },
   "robots": {
     "index": true

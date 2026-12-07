@@ -130,7 +130,7 @@ export function PublicEvent({ id }: { id: string }) {
       {Header}
       <div className="bg-pine-900 text-white"><div className="max-w-2xl mx-auto px-4 py-8">
         <p className="text-sm text-pine-200 flex items-center gap-2 flex-wrap">{st.org.logoUrl ? <img src={st.org.logoUrl} alt={st.org.name} className="size-6 rounded object-cover bg-white shrink-0" /> : <span className="size-6 rounded bg-gold-400 text-pine-950 font-display font-bold inline-flex items-center justify-center text-sm">{st.org.name.trim()[0] ?? 'I'}</span>}<b className="text-white">{st.org.name}</b>
-          <Badge tone="gold"><ShieldCheck size={12} />Verification in review</Badge></p>
+          <Badge tone={st.org.verification === 'verified' ? 'green' : 'gold'}><ShieldCheck size={12} />{st.org.verification === 'verified' ? 'Verified organisation' : st.org.verification === 'in_review' ? 'Verification in review' : 'Not yet verified'}</Badge></p>
         <h1 className="text-3xl sm:text-4xl font-semibold text-ivory-50 mt-4 leading-tight">{e.name}</h1>
         <p className="text-pine-100 mt-1">Ramadan 1448 AH · Day {e.day}</p>
         <ul className="mt-5 space-y-2 text-[15px]">
@@ -143,7 +143,7 @@ export function PublicEvent({ id }: { id: string }) {
       <div className="max-w-2xl mx-auto px-4 -mt-0 py-6 space-y-6">
         {closed ? <Alert tone="warn" title="Contributions are closed">{e.status === 'completed' ? 'This iftar has taken place. JazakAllahu khayran to everyone who helped.' : `The contribution deadline was ${fmtDate(e.deadline)}. Please call the organisers if you would still like to help.`}</Alert> : null}
         <section className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
-          <p className="text-[15px] leading-relaxed">Al-Huda Islamic Centre is a community mosque in Surulere, Lagos. We serve a free iftar to worshippers and neighbours. Your help with food and supplies, or your time, makes it possible. <span className="text-xs text-muted">(Demonstration text.)</span></p>
+          <p className="text-[15px] leading-relaxed">{st.org.name || 'This organisation'} coordinates free community iftar meals for worshippers and neighbours. Your support with food, supplies, or volunteering helps keep every night organised.</p>
           <div className="mt-5"><div className="flex justify-between items-baseline mb-2"><p className="font-semibold">Overall progress</p><p className="text-sm text-muted"><b className="text-pine-800 text-lg font-display">{Math.round(s.covered * 100)}%</b> pledged</p></div>
             <Coverage required={100} pledged={s.covered * 100} received={s.received * 100} height={12} />
             <p className="text-xs text-muted mt-2">Pledged means promised. Solid green is what has already arrived at the centre. Individual donors are never listed.</p></div>
@@ -175,6 +175,13 @@ export function PublicEvent({ id }: { id: string }) {
         <section className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
           <h2 className="text-2xl font-semibold">Prefer to give money?</h2>
           <p className="text-sm text-muted mt-1">IftarLink does not take payments. If you wish to give, use the organisation’s official account below.</p>
+          {st.org.verification !== 'verified' && (
+            <div className="mt-3">
+              <Alert tone="warn" title="Verification not yet completed">
+                IftarLink has not completed independent verification for this organisation yet. Call the official mosque phone below to confirm these bank details before transferring money.
+              </Alert>
+            </div>
+          )}
           <div className="rounded-md bg-ivory-100 p-4 mt-3 text-sm space-y-0.5"><p><b>Bank:</b> {st.org.bank.bank}</p><p><b>Account name:</b> {st.org.bank.name}</p><p><b>Account number:</b> {st.org.bank.number}</p></div>
           <div className="mt-3"><Alert tone="warn" title="Stay safe">Before sending any money, call the official number below to confirm these details. We will never ask for payment through a private chat.</Alert></div>
         </section>
@@ -183,7 +190,7 @@ export function PublicEvent({ id }: { id: string }) {
           <h2 className="text-2xl font-semibold">Official contact</h2>
           <p className="text-sm mt-2">{e.contact}</p>
           <p className="text-sm text-muted">{st.org.email}</p>
-          <div className="flex gap-2 mt-3"><a href="tel:+2348025550142" className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-full border border-sand-300 bg-white text-sm font-semibold hover:bg-ivory-50"><Phone size={15} />Call</a></div>
+          <div className="flex gap-2 mt-3">{st.org.phone && <a href={`tel:${st.org.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-full border border-sand-300 bg-white text-sm font-semibold hover:bg-ivory-50"><Phone size={15} />Call</a>}</div>
         </section>
 
         <section className="text-center">
@@ -191,7 +198,7 @@ export function PublicEvent({ id }: { id: string }) {
           <div className="flex flex-wrap gap-2.5 justify-center"><a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`} className="inline-flex items-center gap-2 min-h-12 px-5 sm:px-6 py-2.5 rounded-full bg-[#1f8f4f] hover:bg-[#177a42] text-white text-sm sm:text-base font-semibold"><WhatsAppIcon size={17} />Share on WhatsApp</a>
             <Button size="lg" variant="secondary" onClick={() => { navigator.clipboard?.writeText(url); toast('Link copied') }}><Copy size={16} />Copy link</Button></div>
         </section>
-        <p className="text-xs text-muted text-center leading-relaxed"><Lock size={12} className="inline mr-1" />Your details are only seen by the organisers. Pages never show donor names, phone numbers or amounts.<br />Demonstration page: Al-Huda Islamic Centre and all details are fictional.</p>
+        <p className="text-xs text-muted text-center leading-relaxed"><Lock size={12} className="inline mr-1" />Your details are only seen by the organisers. Pages never show donor names, phone numbers or amounts.</p>
       </div>
 
       <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-sand-200 px-4 pt-3.5 pb-safe shadow-[0_-8px_24px_-12px_rgb(11_43_35/0.12)] z-30"><div className="max-w-2xl mx-auto flex gap-3">

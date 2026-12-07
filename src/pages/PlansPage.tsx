@@ -1,6 +1,6 @@
 import { Building2, Check, FileSpreadsheet, HandCoins, HeartHandshake, Layers, Lock, PackagePlus, ShieldCheck } from 'lucide-react'
 import { Alert, Badge, Button, Reveal, cn } from '../components/ui'
-import { CtaBand, IMG, PageHero, SectionHead } from '../components/SiteLayout'
+import { CtaBand, PageHero, SectionHead } from '../components/SiteLayout'
 import { Faq } from './SitePages'
 
 const tiers = [
@@ -154,7 +154,6 @@ export function PlansPage() {
         eyebrow="Plans & sustainability"
         title="Free to coordinate, paid to scale"
         desc="IftarLink launches with a free core coordination experience for mosques and communities. Long-term sustainability comes from optional advanced tiers, services and partnerships—never from taking a cut of donations or selling donor data."
-        image={IMG.dates}
       >
         <Button variant="gold" size="lg" to="/signup">Get started free</Button>
         <Button size="lg" to="/contact" className="!bg-transparent border border-white/30 hover:!bg-white/10">Join the Nigeria pilot</Button>

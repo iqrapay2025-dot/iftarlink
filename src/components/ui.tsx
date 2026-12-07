@@ -280,8 +280,14 @@ export function CoverageLegend() {
 /* ---------- Forms ---------- */
 export function Field({ label, hint, error, required, hideOptional, children, className }: { label: string; hint?: string; error?: string; required?: boolean; hideOptional?: boolean; children: ReactNode; className?: string }) {
   return (
-    <label className={cn('block', className)}>
-      <span className="block text-sm font-semibold text-ink mb-2">
+    <div className={cn('block', className)}>
+      <span
+        onClick={(e) => {
+          const target = e.currentTarget.parentElement?.querySelector<HTMLElement>('input, textarea, button[role="combobox"]')
+          target?.focus()
+        }}
+        className="inline-block text-sm font-semibold text-ink mb-2 cursor-default"
+      >
         {label}
         {required ? <span className="text-clay-600"> *</span> : !hideOptional && <span className="text-faint font-normal"> (optional)</span>}
       </span>
@@ -291,7 +297,7 @@ export function Field({ label, hint, error, required, hideOptional, children, cl
       ) : (
         hint && <span className="block text-[13px] text-muted mt-1.5">{hint}</span>
       )}
-    </label>
+    </div>
   )
 }
 const inputCls = 'w-full h-[42px] rounded-[10px] border border-sand-300 bg-white px-3.5 text-sm text-ink shadow-[0_1px_2px_rgb(11_43_35/0.04)] placeholder:text-faint hover:border-pine-500/60 focus:border-pine-700 focus:outline-none focus:ring-3 focus:ring-pine-600/15 aria-[invalid=true]:border-clay-600'

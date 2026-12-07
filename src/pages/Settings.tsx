@@ -1,13 +1,13 @@
 import { useState, type ChangeEvent } from 'react'
-import { ArrowRight, BadgeCheck, Check, Circle, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
-import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, cn, useToast } from '../components/ui'
+import { ArrowRight, BadgeCheck, Check, Circle, Copy, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
+import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
 import { readLogoFile } from '../lib/api'
 import { MODULES } from '../lib/data'
 
 function Profile() {
   const st = useStore(); const toast = useToast()
-  const [f, setF] = useState({ name: st.org.name, address: st.org.address, phone: st.org.phone, email: st.org.email, country: st.org.country, timezone: st.org.timezone, currency: st.org.currency, locale: st.org.locale, logoUrl: st.org.logoUrl || '', about: 'A community mosque and learning centre serving Surulere and surrounding areas since 1994. (Demonstration text.)', showAddress: true, showPhone: true })
+  const [f, setF] = useState({ name: st.org.name, address: st.org.address, phone: st.org.phone, email: st.org.email, country: st.org.country, timezone: st.org.timezone, currency: st.org.currency, locale: st.org.locale, logoUrl: st.org.logoUrl || '', about: '', showAddress: true, showPhone: true })
   const [err, setErr] = useState<Record<string, string>>({})
   const save = () => {
     const n: Record<string, string> = {}
@@ -80,16 +80,68 @@ function Profile() {
   )
 }
 
+function buildInviteLink(slug: string, email: string, roleId: string) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'
+  return `${origin}/signup?invite=${encodeURIComponent(slug || 'mosque')}&email=${encodeURIComponent(email)}&role=${encodeURIComponent(roleId)}`
+}
+
 function InviteModal({ onClose }: { onClose: () => void }) {
   const st = useStore(); const toast = useToast()
   const [f, setF] = useState({ email: '', name: '', roleId: 'member', modules: [] as string[] }); const [err, setErr] = useState('')
+  const [sentLink, setSentLink] = useState('')
   const submit = () => {
     if (!/^\S+@\S+\.\S+$/.test(f.email)) return setErr('Enter a valid email address')
-    st.addMember({ name: f.name, email: f.email, roleId: f.roleId, status: 'invited', modules: f.roleId === 'owner' ? MODULES : f.modules }); toast(`Invitation sent to ${f.email}`); onClose()
+    st.addMember({ name: f.name, email: f.email, roleId: f.roleId, status: 'invited', modules: f.roleId === 'owner' ? MODULES : f.modules })
+    setSentLink(buildInviteLink(st.org.slug, f.email.trim(), f.roleId))
+    toast(`Member added. Share the invite link with ${f.email}`)
+  }
+  const waMsg = `Assalamu alaikum${f.name ? ` ${f.name}` : ''}. You have been invited to join ${st.org.name} on IftarLink as ${st.roles.find((r) => r.id === f.roleId)?.name ?? 'Committee member'}. Create your account with this link: ${sentLink}`
+  if (sentLink) {
+    return (
+      <Modal
+        open
+        onClose={onClose}
+        wide
+        title="Share committee invite link"
+        desc="Copy this link or send it on WhatsApp so your teammate can register directly."
+        footer={<Button onClick={onClose}>Done</Button>}
+      >
+        <Alert tone="info" title="Why share the link directly?">
+          Email invites require an active email sender. Sharing the direct invite link via WhatsApp or chat lets your committee member join immediately.
+        </Alert>
+        <Field label="Personalised invite link" hideOptional>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Input readOnly value={sentLink} onFocus={(e) => e.target.select()} />
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                navigator.clipboard?.writeText(sentLink)
+                toast('Invite link copied')
+              }}
+            >
+              <Copy size={14} />
+              Copy link
+            </Button>
+          </div>
+        </Field>
+        <div className="flex flex-wrap gap-2.5 pt-1">
+          <a
+            target="_blank"
+            rel="noreferrer"
+            href={`https://wa.me/?text=${encodeURIComponent(waMsg)}`}
+            className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-full bg-[#1f8f4f] hover:bg-[#177a42] text-white text-sm font-semibold"
+          >
+            <WhatsAppIcon size={15} />
+            Send on WhatsApp
+          </a>
+        </div>
+      </Modal>
+    )
   }
   return (
-    <Modal open onClose={onClose} wide title="Invite a team member" desc="They will receive an email link to join this workspace."
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit}>Send invitation</Button></>}>
+    <Modal open onClose={onClose} wide title="Invite a team member" desc="Add their role and get a shareable invite link to send via WhatsApp or email."
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit}>Create invite</Button></>}>
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Email address" required error={err}><Input type="email" value={f.email} invalid={!!err} placeholder="committee@mosque.org" onChange={(e) => { setF({ ...f, email: e.target.value }); setErr('') }} /></Field>
         <Field label="Name" hideOptional><Input value={f.name} placeholder="e.g. Ustadh Kamal Ojo" onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
@@ -118,7 +170,35 @@ function Team() {
                 {m.modules.length > 0 && m.roleId !== 'owner' && <p className="text-xs text-muted mt-1">Responsible for: {m.modules.join(', ')}</p>}</div>
               <div className="w-full sm:w-52"><Select aria-label={`Role for ${m.name || m.email}`} value={m.roleId} disabled={m.roleId === 'owner'} onChange={(e) => { st.updateMember(m.id, { roleId: e.target.value }, `${m.name || m.email} role changed to ${st.roles.find((r) => r.id === e.target.value)?.name}`); toast('Role updated') }}>{st.roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></div>
               <StatusBadge status={m.status} />
-              {m.roleId !== 'owner' ? <Menu items={[...(m.status === 'invited' ? [{ label: 'Resend invitation', onClick: () => toast('Invitation resent') }] : []), { label: 'Remove from workspace', danger: true, onClick: () => setRm(m.id) }]} trigger={<span className="text-sm font-semibold text-pine-700 px-2 py-1.5 block">Manage</span>} /> : <span className="w-[72px]" />}
+              {m.roleId !== 'owner' ? (
+                <Menu
+                  items={[
+                    ...(m.status === 'invited'
+                      ? [
+                          {
+                            label: 'Copy invite link',
+                            onClick: () => {
+                              navigator.clipboard?.writeText(buildInviteLink(st.org.slug, m.email, m.roleId))
+                              toast('Invite link copied')
+                            },
+                          },
+                          {
+                            label: 'Share invite on WhatsApp',
+                            onClick: () => {
+                              const link = buildInviteLink(st.org.slug, m.email, m.roleId)
+                              const msg = `Assalamu alaikum${m.name ? ` ${m.name}` : ''}. Join ${st.org.name} on IftarLink using this invite link: ${link}`
+                              window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer')
+                            },
+                          },
+                        ]
+                      : []),
+                    { label: 'Remove from workspace', danger: true, onClick: () => setRm(m.id) },
+                  ]}
+                  trigger={<span className="text-sm font-semibold text-pine-700 px-2 py-1.5 block">Manage</span>}
+                />
+              ) : (
+                <span className="w-[72px]" />
+              )}
               {role?.id === 'amir' && <p className="w-full text-xs text-muted pl-12">Oversight role: read-only by default; approvals can be added in permissions.</p>}
             </li>
           )
@@ -173,21 +253,108 @@ function Notifications() {
 function Verification() {
   const st = useStore(); const toast = useToast()
   const v = st.org.verification
-  const steps = [['Organisation identity', 'Registered name and address provided'], ['Official contacts', 'Phone and email confirmed by a code'], ['Leadership confirmation', 'Imam, Amir or board member confirms authority'], ['Review by IftarLink', 'A person reviews the details']]
+  const steps = [['Organisation identity', 'Registered name and address provided'], ['Official contacts', 'Official phone, email and physical mosque address verified'], ['Leadership & institutional proof', 'CAC trustee registration, MSA endorsement or Imam letterhead (flyers alone are not accepted)'], ['Live review by IftarLink', 'A reviewer confirms directly with leadership before a badge is issued']]
+  const [evForm, setEvForm] = useState({ imamName: '', imamPhone: '', regRef: '', proofDoc: '' })
+  const [evErr, setEvErr] = useState('')
+  const [bank, setBank] = useState({ bank: st.org.bank.bank, name: st.org.bank.name, number: st.org.bank.number })
+
+  const submitVerification = () => {
+    if (!evForm.imamName.trim() || !evForm.imamPhone.trim() || !evForm.regRef.trim()) {
+      return setEvErr('Enter the Imam/Amir contact name, phone number and registration or institutional reference')
+    }
+    setEvErr('')
+    st.updateOrg({ verification: 'in_review' })
+    toast('Verification evidence submitted for IftarLink review')
+  }
+
+  const saveBank = () => {
+    if (!bank.bank.trim() || !bank.name.trim() || !bank.number.trim()) {
+      return toast('Enter complete bank name, account name and account number', 'error')
+    }
+    const numberChanged = bank.number.trim() !== st.org.bank.number.trim()
+    const resetVerify = st.org.verification === 'verified' && numberChanged
+    st.updateOrg({
+      bank: { bank: bank.bank.trim(), name: bank.name.trim(), number: bank.number.trim() },
+      ...(resetVerify ? { verification: 'in_review' as const } : {}),
+    })
+    toast(
+      resetVerify
+        ? 'Bank account changed — verification reset to In Review to protect donors'
+        : 'Official bank details saved',
+    )
+  }
+
   return (
     <div className="max-w-2xl space-y-6">
       <Card>
-        <div className="flex items-start justify-between gap-3 mb-4"><div><h3 className="text-[17px] font-semibold">Verification status</h3><p className="text-sm text-muted mt-0.5">A verified badge appears on public pages only after a real review.</p></div>
+        <div className="flex items-start justify-between gap-3 mb-4"><div><h3 className="text-[17px] font-semibold">Verification status</h3><p className="text-sm text-muted mt-0.5">A verified badge appears on public pages only after a human review—never from flyers alone.</p></div>
           <Badge tone={v === 'verified' ? 'solid' : v === 'in_review' ? 'gold' : 'neutral'}>{v === 'verified' ? 'Verified' : v === 'in_review' ? 'In review' : 'Not verified'}</Badge></div>
-        <ol className="space-y-3.5">{steps.map(([t, d], i) => { const done = i < 2 || (v === 'verified'); const active = !done && i === (v === 'in_review' ? 2 : 0) ; return (
+        <ol className="space-y-3.5">{steps.map(([t, d], i) => { const done = i < 1 || (v === 'verified'); const active = !done && i === (v === 'in_review' ? 3 : 1); return (
           <li key={t} className="flex gap-3"><span className={cn('size-6 rounded-full flex items-center justify-center shrink-0 mt-0.5', done ? 'bg-pine-700 text-white' : active ? 'bg-gold-100 text-gold-700' : 'bg-sand-200 text-faint')}>{done ? <Check size={14} /> : <Circle size={10} />}</span>
-            <div><p className="text-sm font-semibold">{t}</p><p className="text-[13px] text-muted">{done ? d : active ? 'Waiting. We will email you.' : d}</p></div></li>) })}</ol>
-        {v === 'in_review' && <Alert tone="info" title="Under review">Your public pages do not show a verified badge yet. Most reviews take a few working days.</Alert>}
-        {v === 'unverified' && <Button className="mt-5" onClick={() => { st.updateOrg({ verification: 'in_review' }); toast('Submitted for review') }}>Submit for verification</Button>}
+            <div><p className="text-sm font-semibold">{t}</p><p className="text-[13px] text-muted">{done ? d : active ? 'In progress / awaiting reviewer confirmation.' : d}</p></div></li>) })}</ol>
+        {v !== 'verified' && <div className="mt-4"><Alert tone="info" title={v === 'in_review' ? 'Under review' : 'Unverified organisation'}>Public event pages warn contributors to verify bank details directly until our team confirms your mosque or institutional proof.</Alert></div>}
       </Card>
-      <Card><CardHeader title="Safe payment instructions" desc="Shown on public pages when you ask for financial support." />
-        <div className="rounded-md bg-ivory-100 p-4 text-sm space-y-1"><p><b>Bank:</b> {st.org.bank.bank}</p><p><b>Account name:</b> {st.org.bank.name}</p><p><b>Account number:</b> {st.org.bank.number}</p><p className="text-xs text-muted pt-1">Demonstration details, not a real account.</p></div>
-        <p className="text-sm text-muted mt-3 flex gap-2"><ShieldCheck size={16} className="shrink-0 mt-0.5 text-pine-700" />Public pages warn visitors to confirm these details with the official contact number before sending money.</p></Card>
+
+      <Card>
+        <CardHeader title="Submit verification proof" desc="Flyers or social graphics are not accepted as proof. Provide independent leadership & institutional details for a quick call/check." />
+        <div className="space-y-4">
+          {evErr && <Alert tone="error" title="Missing details">{evErr}</Alert>}
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="Imam / Amir / Chairman name" required>
+              <Input value={evForm.imamName} onChange={(e) => setEvForm({ ...evForm, imamName: e.target.value })} placeholder="e.g. Sheikh Yusuf Adeyemi" />
+            </Field>
+            <Field label="Leadership phone (for confirmation call)" required>
+              <Input type="tel" value={evForm.imamPhone} onChange={(e) => setEvForm({ ...evForm, imamPhone: e.target.value })} placeholder="+234 80x xxx xxxx" />
+            </Field>
+          </div>
+          <Field label="CAC trustee number, MSA office or physical landmark" required>
+            <Input value={evForm.regRef} onChange={(e) => setEvForm({ ...evForm, regRef: e.target.value })} placeholder="e.g. CAC/IT/No. 12345 or University MSA office + signboard location" />
+          </Field>
+          <Field label="Official letterhead / CAC certificate" hint="PNG, JPG or WebP photo up to 2 MB (optional during pilot).">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
+                <Upload size={14} />
+                {evForm.proofDoc ? 'Replace document' : 'Upload proof image'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file) return
+                    try {
+                      const url = await readLogoFile(file)
+                      setEvForm((prev) => ({ ...prev, proofDoc: url }))
+                      toast('Proof document attached')
+                    } catch (ex) {
+                      toast(ex instanceof Error ? ex.message : 'Invalid file', 'error')
+                    }
+                  }}
+                />
+              </label>
+              {evForm.proofDoc && <span className="text-xs font-medium text-pine-700 inline-flex items-center gap-1"><Check size={14} />Document attached</span>}
+            </div>
+          </Field>
+          <div className="flex justify-end">
+            <Button onClick={submitVerification}>Submit for human review</Button>
+          </div>
+        </div>
+      </Card>
+
+      <Card><CardHeader title="Safe payment instructions" desc="Shown on public pages when you ask for financial support. Changing the account number after verification triggers automatic re-review." />
+        <div className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="Bank name" required><Input value={bank.bank} onChange={(e) => setBank({ ...bank, bank: e.target.value })} /></Field>
+            <Field label="Account number" required><Input value={bank.number} onChange={(e) => setBank({ ...bank, number: e.target.value })} /></Field>
+          </div>
+          <Field label="Organisation account name" required hint="Must match the mosque or trustee organisation name—avoid personal accounts."><Input value={bank.name} onChange={(e) => setBank({ ...bank, name: e.target.value })} /></Field>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-muted flex gap-1.5 items-center"><ShieldCheck size={15} className="text-pine-700 shrink-0" />Donors are warned to confirm bank details by phone before transferring.</p>
+            <Button variant="secondary" onClick={saveBank}>Save bank details</Button>
+          </div>
+        </div>
+      </Card>
     </div>
   )
 }

@@ -51,18 +51,30 @@ export function CalendarView({ events, initial = '2027-03', programmeStart }: { 
 export function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode: 'create' | 'edit' | 'duplicate'; onDone: (id: string) => void; onCancel: () => void }) {
   const st = useStore(); const toast = useToast()
   const dup = mode === 'duplicate'
+  const defaultContact = [st.currentUser?.name || st.org.name, st.org.phone].filter(Boolean).join(' · ')
+  const defaultProgId = event?.programmeId || st.programmes[0]?.id || ''
   const [f, setF] = useState({
-    name: dup ? `${event!.name} (copy)` : event?.name ?? '', date: dup ? addDays(event!.date, 2) : event?.date ?? '', time: event?.time ?? '7:05 PM',
-    venue: event?.venue ?? 'Main courtyard', expected: String(event?.expected ?? ''), publish: dup ? false : event?.status === 'published',
-    deadline: dup ? '' : event?.deadline ?? '', contact: event?.contact ?? 'Hajiya Fatima Bello · +234 802 555 0142', notes: event?.notes ?? '',
-    copyReq: true, copyRoles: true,
+    programmeId: defaultProgId,
+    name: dup ? `${event!.name} (copy)` : event?.name ?? '',
+    date: dup ? addDays(event!.date, 2) : event?.date ?? '',
+    time: event?.time ?? '7:05 PM',
+    venue: event?.venue ?? 'Main courtyard',
+    expected: String(event?.expected ?? ''),
+    publish: dup ? false : event?.status === 'published',
+    deadline: dup ? '' : event?.deadline ?? '',
+    contact: event?.contact ?? defaultContact,
+    notes: event?.notes ?? '',
+    copyReq: true,
+    copyRoles: true,
   })
   const [err, setErr] = useState<Record<string, string>>({})
   const [confirmDate, setConfirmDate] = useState(false)
   const pledgeCount = mode === 'edit' && event ? st.contributions.filter((c) => c.eventId === event.id && c.status !== 'withdrawn').length : 0
   const dateChanged = mode === 'edit' && event && f.date !== event.date
+  const selectedProg = st.programmes.find((p) => p.id === (f.programmeId || defaultProgId)) ?? st.programmes[0]
   const save = () => {
     const n: Record<string, string> = {}
+    if (!selectedProg && mode !== 'edit') n.programme = 'Create a Ramadan programme first before adding events'
     if (!f.name.trim()) n.name = 'Give the event a name, e.g. Iftar · Day 14'
     if (!f.date) n.date = 'Choose the date of the iftar'
     if (!(Number(f.expected) > 0)) n.expected = 'Enter an estimate of how many people to expect'
@@ -73,45 +85,60 @@ export function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEven
     doSave()
   }
   const doSave = () => {
-    const base = { name: f.name, date: f.date, time: f.time, venue: f.venue, expected: Number(f.expected), deadline: f.deadline, contact: f.contact, notes: f.notes, status: (f.publish ? 'published' : 'draft') as IftarEvent['status'] }
+    const base = { name: f.name.trim(), date: f.date, time: f.time.trim(), venue: f.venue.trim(), expected: Number(f.expected), deadline: f.deadline, contact: f.contact.trim(), notes: f.notes, status: (f.publish ? 'published' : 'draft') as IftarEvent['status'] }
     if (mode === 'edit' && event) { const a = st.updateEvent(event.id, base); toast(a ? `Event updated. ${a} pledges flagged for review.` : 'Event updated'); onDone(event.id) }
     else {
-      const day = Math.round((new Date(f.date).getTime() - new Date('2027-02-18').getTime()) / 864e5) + 1
-      const id = st.addEvent({ ...base, programmeId: 'p1448', day, pattern: 'custom' }, dup && (f.copyReq || f.copyRoles) ? event!.id : undefined, dup && f.copyRoles, f.copyReq)
+      const startRef = selectedProg?.start || f.date
+      const day = Math.max(1, Math.round((new Date(f.date).getTime() - new Date(startRef).getTime()) / 864e5) + 1)
+      const id = st.addEvent({ ...base, programmeId: selectedProg!.id, day, pattern: 'custom' }, dup && (f.copyReq || f.copyRoles) ? event!.id : undefined, dup && f.copyRoles, f.copyReq)
       toast(dup ? 'Event duplicated' : 'Event created'); onDone(id)
     }
   }
+  if (mode !== 'edit' && st.programmes.length === 0) {
+    return (
+      <Alert tone="warn" title="Create a programme first" action={<Button size="sm" to="/app/programmes/new">New programme</Button>}>
+        Every iftar event belongs to a Ramadan programme. Create your first programme to schedule events.
+      </Alert>
+    )
+  }
   return (
-    <div className="space-y-5">
-      <Field label="Event name" required error={err.name}><Input value={f.name} invalid={!!err.name} placeholder="e.g. Iftar · Day 14" onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+    <form onSubmit={(e) => { e.preventDefault(); save() }} className="space-y-5" noValidate>
+      {st.programmes.length > 1 && mode !== 'edit' && (
+        <Field label="Programme" required error={err.programme}>
+          <Select value={f.programmeId || defaultProgId} onChange={(e) => setF((prev) => ({ ...prev, programmeId: e.target.value }))}>
+            {st.programmes.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </Select>
+        </Field>
+      )}
+      <Field label="Event name" required error={err.name}><Input value={f.name} invalid={!!err.name} placeholder="e.g. Iftar · Day 14" onChange={(e) => setF((prev) => ({ ...prev, name: e.target.value }))} /></Field>
       <div className="grid sm:grid-cols-3 gap-4">
-        <Field label="Date" required error={err.date}><Input type="date" value={f.date} invalid={!!err.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-        <Field label="Serving time" required hint="Africa/Lagos time"><Input value={f.time} placeholder="e.g. 7:05 PM" onChange={(e) => setF({ ...f, time: e.target.value })} /></Field>
-        <Field label="Expected guests" required error={err.expected} hint="An estimate is fine."><Input type="number" min={1} inputMode="numeric" value={f.expected} invalid={!!err.expected} placeholder="e.g. 300" onChange={(e) => setF({ ...f, expected: e.target.value })} /></Field>
+        <Field label="Date" required error={err.date}><Input type="date" value={f.date} invalid={!!err.date} onChange={(e) => setF((prev) => ({ ...prev, date: e.target.value }))} /></Field>
+        <Field label="Serving time" required hint={`${st.org.timezone || 'Africa/Lagos'} time`}><Input value={f.time} placeholder="e.g. 7:05 PM" onChange={(e) => setF((prev) => ({ ...prev, time: e.target.value }))} /></Field>
+        <Field label="Expected guests" required error={err.expected} hint="An estimate is fine."><Input type="number" min={1} inputMode="numeric" value={f.expected} invalid={!!err.expected} placeholder="e.g. 300" onChange={(e) => setF((prev) => ({ ...prev, expected: e.target.value }))} /></Field>
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
-        <Field label="Venue" required hint="Shown publicly only if the event is public."><Input value={f.venue} placeholder="e.g. Main courtyard" onChange={(e) => setF({ ...f, venue: e.target.value })} /></Field>
-        <Field label="Contribution deadline" hideOptional error={err.deadline} hint="After this, the public page asks people to contact you."><Input type="date" value={f.deadline} invalid={!!err.deadline} onChange={(e) => setF({ ...f, deadline: e.target.value })} /></Field>
+        <Field label="Venue" required hint="Shown publicly only if the event is public."><Input value={f.venue} placeholder="e.g. Main courtyard" onChange={(e) => setF((prev) => ({ ...prev, venue: e.target.value }))} /></Field>
+        <Field label="Contribution deadline" hideOptional error={err.deadline} hint="After this, the public page asks people to contact you."><Input type="date" value={f.deadline} invalid={!!err.deadline} onChange={(e) => setF((prev) => ({ ...prev, deadline: e.target.value }))} /></Field>
       </div>
-      <Field label="Organiser contact on the public page" required hint="The official person or number contributors should call."><Input value={f.contact} placeholder="e.g. Hajiya Fatima Bello · +234 802 555 0142" onChange={(e) => setF({ ...f, contact: e.target.value })} /></Field>
-      <Field label="Notes" hideOptional hint="Internal notes are never shown publicly."><Textarea value={f.notes} placeholder="Optional internal planning notes for the committee" onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
-      <Toggle checked={f.publish} onChange={(v) => setF({ ...f, publish: v })} label="Make this event public" desc="Publishes a shareable page. You can switch it back to private at any time." />
+      <Field label="Organiser contact on the public page" required hint="The official person or number contributors should call."><Input value={f.contact} placeholder="e.g. Coordinator name · +234 80x xxx xxxx" onChange={(e) => setF((prev) => ({ ...prev, contact: e.target.value }))} /></Field>
+      <Field label="Notes" hideOptional hint="Internal notes are never shown publicly."><Textarea value={f.notes} placeholder="Optional internal planning notes for the committee" onChange={(e) => setF((prev) => ({ ...prev, notes: e.target.value }))} /></Field>
+      <Toggle checked={f.publish} onChange={(v) => setF((prev) => ({ ...prev, publish: v }))} label="Make this event public" desc="Publishes a shareable page. You can switch it back to private at any time." />
       {dup && (
         <div className="rounded-[12px] bg-ivory-50 border border-sand-200 p-4 space-y-2.5"><p className="text-sm font-semibold">Copy from “{event!.name}”</p>
-          <Checkbox checked={f.copyReq} onChange={(v) => setF({ ...f, copyReq: v })} label="Food and supply requirements (pledges are never copied)" />
-          <Checkbox checked={f.copyRoles} onChange={(v) => setF({ ...f, copyRoles: v })} label="Volunteer roles and headcounts" /></div>
+          <Checkbox checked={f.copyReq} onChange={(v) => setF((prev) => ({ ...prev, copyReq: v }))} label="Food and supply requirements (pledges are never copied)" />
+          <Checkbox checked={f.copyRoles} onChange={(v) => setF((prev) => ({ ...prev, copyRoles: v }))} label="Volunteer roles and headcounts" /></div>
       )}
       {dateChanged && pledgeCount > 0 && <Alert tone="warn" title="Changing the date affects existing pledges">{pledgeCount} pledges will stay as they are and be flagged for review so you can tell contributors about the new date.</Alert>}
-      <div className="border-t border-sand-200/80 pt-5 mt-2 flex flex-wrap justify-end gap-3"><Button variant="secondary" onClick={onCancel}>Cancel</Button><Button onClick={save}>{mode === 'edit' ? 'Save changes' : dup ? 'Create duplicate' : 'Create event'}</Button></div>
+      <div className="border-t border-sand-200/80 pt-5 mt-2 flex flex-wrap justify-end gap-3"><Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button><Button type="submit">{mode === 'edit' ? 'Save changes' : dup ? 'Create duplicate' : 'Create event'}</Button></div>
       <ConfirmDialog danger={false} open={confirmDate} onClose={() => setConfirmDate(false)} title="Move this event?" confirmLabel="Move event and flag pledges" onConfirm={() => { setConfirmDate(false); doSave() }}>
         <p>{pledgeCount} contributors have pledged for the original date. Their pledges are not changed, but each will be flagged so you can confirm the new date with them.</p></ConfirmDialog>
-    </div>
+    </form>
   )
 }
 export function NewEvent() {
   return (
     <div className="max-w-3xl">
-      <PageHeader back={{ to: '/app/events', label: 'Events' }} title="New iftar event" desc="Add a single event to Ramadan 1448 AH. To add many at once, use the schedule builder when creating a programme." />
+      <PageHeader back={{ to: '/app/events', label: 'Events' }} title="New iftar event" desc="Add an event to your active Ramadan programme. To schedule multiple nights at once, use the programme builder." />
       <Card><EventForm mode="create" onDone={(id) => navigate(`/app/events/${id}`)} onCancel={() => navigate('/app/events')} /></Card>
     </div>
   )
@@ -125,7 +152,7 @@ export function EventsPage() {
   const rows = useMemo(() => st.events.filter((e) => (filter === 'all' || (filter === 'upcoming' ? e.status !== 'completed' : e.status === filter)) && e.name.toLowerCase().includes(q.toLowerCase())), [st.events, filter, q])
   return (
     <div>
-      <PageHeader title="Events" desc="Every iftar in Ramadan 1448 AH. Open an event to manage requirements, volunteers and logistics." actions={<Button to="/app/events/new"><Plus size={16} />New event</Button>} />
+      <PageHeader title="Events" desc="Open an event to manage requirements, volunteers and logistics." actions={<Button to="/app/events/new"><Plus size={16} />New event</Button>} />
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <Segmented value={view} onChange={setView} options={[{ value: 'list', label: 'List' }, { value: 'calendar', label: 'Calendar' }]} />
         <Segmented value={filter} onChange={setFilter} options={[{ value: 'upcoming', label: 'Upcoming' }, { value: 'draft', label: 'Drafts' }, { value: 'completed', label: 'Completed' }, { value: 'all', label: 'All' }]} />
@@ -157,9 +184,9 @@ export function EventsPage() {
 
 /* ---------- Share ---------- */
 export function ShareBox({ event }: { event: IftarEvent }) {
-  const toast = useToast()
+  const st = useStore(); const toast = useToast()
   const url = `${typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'}/e/${event.id}`
-  const text = `Assalamu alaikum. Al-Huda Islamic Centre is serving iftar on ${fmtDate(event.date, { weekday: 'long', day: 'numeric', month: 'long' })}. See what is needed and how you can help (food, supplies or volunteering): ${url}`
+  const text = `Assalamu alaikum. ${st.org.name || 'Our organisation'} is serving iftar on ${fmtDate(event.date, { weekday: 'long', day: 'numeric', month: 'long' })}. See what is needed and how you can help (food, supplies or volunteering): ${url}`
   const [msg, setMsg] = useState(text)
   return (
     <div className="space-y-4">

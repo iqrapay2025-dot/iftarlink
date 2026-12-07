@@ -40,6 +40,8 @@ export function Overview() {
     const ev = st.events.find((e) => e.id === x.r.eventId)
     return x.f.gap > 0 && Boolean(ev && ev.date <= '2027-03-06')
   }).sort((a, b) => (st.events.find((e) => e.id === a.r.eventId)?.date ?? '').localeCompare(st.events.find((e) => e.id === b.r.eventId)?.date ?? '') || b.f.gap - a.f.gap).slice(0, 5)
+  const firstName = st.currentUser?.name?.trim().split(/\s+/)[0] || ''
+  const greeting = firstName ? `Assalamu alaikum, ${firstName}` : 'Assalamu alaikum'
   const day = 12
 
   if (loading) return (
@@ -52,7 +54,7 @@ export function Overview() {
 
   if (!prog) return (
     <div>
-      <PageHeader title={`Assalamu alaikum`} desc={`Welcome to ${st.org.name}. Set up your first Ramadan programme to start coordinating iftars.`}
+      <PageHeader title={greeting} desc={st.org.name ? `Welcome to ${st.org.name}. Set up your first Ramadan programme to start coordinating iftars.` : 'Welcome to your workspace. Set up your first Ramadan programme to start coordinating iftars.'}
         actions={<Button to="/app/programmes/new">Create Ramadan programme</Button>} />
       <Card>
         <EmptyState
@@ -67,7 +69,7 @@ export function Overview() {
 
   return (
     <div>
-      <PageHeader title="Assalamu alaikum, Fatima" desc={`Here is where ${prog.name} stands today, ${fmtDate(TODAY, { weekday: 'long', day: 'numeric', month: 'long' })}.`}
+      <PageHeader title={greeting} desc={`Here is where ${prog.name} stands today, ${fmtDate(TODAY, { weekday: 'long', day: 'numeric', month: 'long' })}.`}
         actions={<><Button variant="secondary" to="/app/contributions">Record contribution</Button><Button to="/app/events/new">New iftar event</Button></>} />
 
       {/* Active programme */}
@@ -188,7 +190,7 @@ export function Overview() {
           </Card>
         </div>
       </div>
-      <p className="text-xs text-faint mt-8 flex items-center gap-1.5"><CalendarDays size={13} />{totalReq} item types tracked. All figures are demonstration data.</p>
+      <p className="text-xs text-faint mt-8 flex items-center gap-1.5"><CalendarDays size={13} />{totalReq} item types tracked across {upcoming.length} upcoming event{upcoming.length === 1 ? '' : 's'}.</p>
     </div>
   )
 }

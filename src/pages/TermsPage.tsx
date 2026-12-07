@@ -1,6 +1,6 @@
 import { Check, FileText, Lock, ShieldCheck } from 'lucide-react'
 import { Alert, Button, Reveal } from '../components/ui'
-import { CtaBand, IMG, PageHero } from '../components/SiteLayout'
+import { CtaBand, PageHero } from '../components/SiteLayout'
 
 const highlights = [
   {
@@ -71,7 +71,7 @@ const sections = [
     title: 'Acceptable use',
     body: [
       'You agree not to use IftarLink for unlawful fundraising, impersonation of a mosque or charity, spam messaging, automated scraping, unauthorised access attempts or uploading malicious content.',
-      'In this prototype preview, sample organisations such as Al-Huda Islamic Centre contain fictional demonstration data for evaluation purposes only.',
+      'Organisations must only publish genuine community feeding programmes with accurate official contact and transfer details.',
     ],
   },
   {
@@ -115,7 +115,6 @@ export function TermsPage() {
         eyebrow="Legal & trust"
         title="Terms and Conditions"
         desc="Plain-language terms explaining why you sign up, what your organisation manages directly, and how IftarLink protects charitable trust."
-        image={IMG.committee}
       >
         <Button variant="gold" size="lg" to="/signup">
           Create your account

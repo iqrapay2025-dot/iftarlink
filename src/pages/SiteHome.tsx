@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ArrowRight, CalendarRange, Check, ChevronLeft, ChevronRight, HandCoins, Lock, ShieldCheck, Truck, Users } from 'lucide-react'
 import { Button, Coverage, CoverageLegend, Logo, Reveal, StatusBadge, cn } from '../components/ui'
-import { CtaBand, IMG, Photo, SectionHead } from '../components/SiteLayout'
+import { CtaBand, SectionHead } from '../components/SiteLayout'
 import { Link } from '../lib/router'
 
 function PhoneMock() {
@@ -28,25 +28,30 @@ function PhoneMock() {
 }
 
 const tabs = [
-  { k: 'Programmes', icon: CalendarRange, link: '/features#programmes', kick: 'Plan • Schedule • Publish', title: 'One programme, every iftar of the month', d: 'Daily, alternate-day or selected-day schedules under one Ramadan programme. Duplicate any event, keep drafts private and publish when ready.', rows: [['Iftar · Day 13', 'Tue 2 Mar · 7:05 PM', 'published'], ['Iftar · Day 15', 'Thu 4 Mar · 7:06 PM', 'published'], ['Iftar · Day 25', 'Sun 14 Mar · 7:05 PM', 'draft']], img: IMG.committee },
-  { k: 'Food & contributions', icon: HandCoins, link: '/features#contributions', kick: 'Required • Pledged • Received', title: 'Know what is promised and what has actually arrived', d: 'Flexible units, partial pledges and surplus handling. Cash and bank transfers are recorded as received only when you confirm them.', rows: [['Dates · 75 packs', '40 pledged · 12 received', 'confirmed'], ['Rice · 5 bags', '3 pledged · 0 received', 'submitted'], ['Cooking oil · 25 L', '25 pledged · 25 received', 'received']], img: IMG.dates },
-  { k: 'Sponsors & volunteers', icon: Users, link: '/features#sponsorships', kick: 'Recurring • Shifts • Coverage', title: 'Multi-day sponsors and shift-based volunteers', d: 'Track a sponsor who gives water or dates across many days, with every delivery recorded. Publish roles, confirm sign-ups and spot gaps early.', rows: [['Bello & Sons · water', 'Daily · 100 bottles', 'active'], ['Serving · Day 13', '8 of 10 confirmed', 'assigned'], ['Kitchen · Day 15', '3 of 8 confirmed', 'pending']], img: IMG.serve },
-  { k: 'Logistics', icon: Truck, link: '/features#logistics', kick: 'Collect • Transit • Delivered', title: 'Light logistics, no courier platform', d: 'Who is collecting what, from where and to where. Move a task from assigned to collected, in transit and delivered.', rows: [['Rice and beans', 'Mile 12 → Centre store', 'collection'], ['Cooking oil, 45 L', 'Yaba → Centre store', 'transit'], ['Snacks, 12 trays', 'Itire → Courtyard', 'delivered']], img: IMG.delivery },
+  { k: 'Programmes', icon: CalendarRange, link: '/features#programmes', kick: 'Plan • Schedule • Publish', title: 'One programme, every iftar of the month', d: 'Daily, alternate-day or selected-day schedules under one Ramadan programme. Duplicate any event, keep drafts private and publish when ready.', rows: [['Iftar · Day 13', 'Tue · 7:05 PM', 'published'], ['Iftar · Day 15', 'Thu · 7:06 PM', 'published'], ['Iftar · Day 25', 'Sun · 7:05 PM', 'draft']] },
+  { k: 'Food & contributions', icon: HandCoins, link: '/features#contributions', kick: 'Required • Pledged • Received', title: 'Know what is promised and what has actually arrived', d: 'Flexible units, partial pledges and surplus handling. Cash and bank transfers are recorded as received only when you confirm them.', rows: [['Dates', 'Pledged vs received tracked separately', 'confirmed'], ['Rice', 'Open requirements visible live', 'submitted'], ['Cooking oil', 'Marked received only on arrival', 'received']] },
+  { k: 'Sponsors & volunteers', icon: Users, link: '/features#sponsorships', kick: 'Recurring • Shifts • Coverage', title: 'Multi-day sponsors and shift-based volunteers', d: 'Track a sponsor who gives water or dates across many days, with every delivery recorded. Publish roles, confirm sign-ups and spot gaps early.', rows: [['Recurring sponsor', 'Daily / bulk / periodic schedule', 'active'], ['Serving shift', 'Confirmed vs open spots tracked', 'assigned'], ['Kitchen shift', 'Open shifts highlighted clearly', 'pending']] },
+  { k: 'Logistics', icon: Truck, link: '/features#logistics', kick: 'Collect • Transit • Delivered', title: 'Light logistics, no courier platform', d: 'Who is collecting what, from where and to where. Move a task from assigned to collected, in transit and delivered.', rows: [['Market pickup', 'Awaiting collection assignment', 'collection'], ['Kitchen supply', 'In transit to centre store', 'transit'], ['Dry goods delivery', 'Confirmed delivered', 'delivered']] },
 ]
 const cases = [
-  { t: 'Plan every iftar', d: 'Schedule events, set requirements and publish a page.', bg: 'bg-pine-900 text-white', img: IMG.committee, to: '/features#programmes' },
-  { t: 'Track pledges and receipts', d: 'See promises and arrivals side by side.', bg: 'bg-sky-50 text-ink', img: IMG.dates, to: '/features#contributions' },
-  { t: 'Fill every shift', d: 'Publish roles, take sign-ups, confirm volunteers.', bg: 'bg-gold-400 text-pine-950', img: IMG.serve, to: '/features#volunteers' },
-  { t: 'Move supplies', d: 'Assign collection and confirm delivery.', bg: 'bg-[#f6c66f] text-pine-950', img: IMG.delivery, to: '/features#logistics' },
+  { t: 'Plan every iftar', d: 'Schedule events, set requirements and publish a page.', icon: CalendarRange, bg: 'bg-pine-900 text-white', to: '/features#programmes' },
+  { t: 'Track pledges and receipts', d: 'See promises and arrivals side by side.', icon: HandCoins, bg: 'bg-ivory-100 text-ink border border-sand-200', to: '/features#contributions' },
+  { t: 'Fill every shift', d: 'Publish roles, take sign-ups, confirm volunteers.', icon: Users, bg: 'bg-gold-400 text-pine-950', to: '/features#volunteers' },
+  { t: 'Move supplies', d: 'Assign collection and confirm delivery.', icon: Truck, bg: 'bg-pine-50 text-pine-950 border border-pine-100', to: '/features#logistics' },
 ]
 
-function CaseCard({ c, imgHeight = 'h-56' }: { c: (typeof cases)[number]; imgHeight?: string }) {
+function CaseCard({ c }: { c: (typeof cases)[number] }) {
+  const Icon = c.icon
   return (
-    <Link to={c.to} className="group rounded-xl overflow-hidden flex flex-col h-full hover:-translate-y-1.5 hover:shadow-pop transition-all duration-300">
-      <div className={cn('overflow-hidden', imgHeight)}><Photo src={c.img} alt="" className="group-hover:scale-110" /></div>
-      <div className={cn('p-4 sm:p-5 flex-1', c.bg)}>
+    <Link to={c.to} className={cn('group rounded-xl p-5 flex flex-col justify-between h-full hover:-translate-y-1.5 hover:shadow-pop transition-all duration-300', c.bg)}>
+      <div className="mb-6">
+        <span className="inline-flex size-10 rounded-lg bg-white/15 border border-black/5 items-center justify-center">
+          <Icon size={18} />
+        </span>
+      </div>
+      <div>
         <p className="font-bold text-lg leading-tight flex items-center justify-between gap-2">{c.t}<ArrowRight size={16} className="shrink-0 opacity-75 md:opacity-0 md:-translate-x-2 md:group-hover:opacity-100 md:group-hover:translate-x-0 transition-all" /></p>
-        <p className="text-sm mt-1 opacity-80">{c.d}</p>
+        <p className="text-sm mt-1.5 opacity-80">{c.d}</p>
       </div>
     </Link>
   )
@@ -82,14 +87,20 @@ export function Home() {
           </p>
           <p style={{ animationDelay: '400ms' }} className="anim-rise mt-2 text-[11px] sm:text-xs text-mint text-balance">Bringing communities together, one meal at a time.</p>
         </div>
-        <div style={{ animationDelay: '450ms' }} className="anim-rise relative mt-8 sm:mt-10 flex items-end justify-center gap-3 sm:gap-5 px-4 pt-2 sm:pt-0 sm:h-[400px] overflow-hidden">
-          <div className="float-b hidden md:block w-32 h-44 rounded-xl -rotate-6 mb-16 shadow-pop overflow-hidden hover:scale-105 transition-transform"><Photo src={IMG.kitchen} alt="Volunteers cooking in a mosque kitchen" /></div>
-          <div className="float-a hidden sm:block w-44 h-56 rounded-xl -rotate-3 mb-8 shadow-[0_0_50px_rgba(134,240,180,.4)] overflow-hidden hover:scale-105 transition-transform"><Photo src={IMG.serve} alt="Volunteers serving iftar" /></div>
+        <div style={{ animationDelay: '450ms' }} className="anim-rise relative mt-8 sm:mt-10 flex items-end justify-center gap-4 sm:gap-6 px-4 pt-2 sm:pt-0 sm:h-[380px] overflow-hidden">
+          <div className="float-a hidden sm:flex w-44 h-48 rounded-xl -rotate-2 mb-8 bg-white/10 border border-white/15 p-3.5 flex-col justify-between text-white backdrop-blur">
+            <p className="text-xs font-semibold text-mint">Privacy by default</p>
+            <div>
+              <p className="text-sm font-bold leading-snug">Aggregate progress only</p>
+              <p className="text-xs text-white/75 mt-1">Contributor names and phones stay private.</p>
+            </div>
+          </div>
           <div className="shrink-0 self-end"><PhoneMock /></div>
-          <div className="float-c hidden sm:flex w-44 h-56 rounded-xl rotate-3 mb-8 bg-pine-200 p-3 flex-col justify-between text-pine-950 shadow-[0_0_50px_rgba(134,240,180,.4)]">
-            <p className="text-xs font-bold">Volunteers · Day 13</p><div><p className="text-4xl font-extrabold">24/34</p><p className="text-xs">confirmed</p></div>
-            <Coverage required={34} pledged={30} received={24} height={7} /></div>
-          <div className="float-a hidden md:block w-32 h-44 rounded-xl rotate-6 mb-16 shadow-pop overflow-hidden hover:scale-105 transition-transform"><Photo src={IMG.dates} alt="Dates and water ready for iftar" /></div>
+          <div className="float-c hidden sm:flex w-44 h-48 rounded-xl rotate-2 mb-8 bg-pine-200 p-3.5 flex-col justify-between text-pine-950 shadow-[0_0_50px_rgba(134,240,180,.35)]">
+            <p className="text-xs font-bold">Volunteers · Shifts</p>
+            <div><p className="text-3xl font-extrabold">Covered</p><p className="text-xs">Live role capacity tracking</p></div>
+            <Coverage required={100} pledged={85} received={70} height={7} />
+          </div>
         </div>
       </section>
 
@@ -132,12 +143,19 @@ export function Home() {
             <p className="text-muted mt-3 leading-relaxed text-[15px]">{T.d}</p>
             <div className="mt-6 flex gap-3 flex-wrap"><Button to="/signup">Get started</Button><Button variant="ghost" to={T.link}>Learn more <ArrowRight size={15} /></Button></div>
           </div>
-          <div className="grid sm:grid-cols-[1.4fr_1fr] gap-4">
-            <div className="rounded-xl bg-gold-400 p-4 sm:p-6 flex items-center"><div className="w-full space-y-2.5">
-              {T.rows.map(([a, b, st]) => <div key={a} className="bg-white rounded-lg p-3 shadow-card flex flex-wrap items-center justify-between gap-2 hover:-translate-y-0.5 transition-transform"><div className="min-w-0 flex-1"><p className="text-sm font-semibold truncate">{a}</p><p className="text-xs text-muted truncate">{b}</p></div><StatusBadge status={st} /></div>)}
-            </div></div>
-            <div className="relative rounded-xl overflow-hidden h-44 sm:h-auto sm:min-h-48"><Photo src={T.img} alt="" className="absolute inset-0" />
-              <div className="absolute inset-x-3 bottom-3 rounded-lg bg-white/95 p-3 text-xs"><p className="font-bold">Private by default</p><p className="text-muted">Donor details stay with organisers.</p></div></div>
+          <div className="rounded-xl bg-gold-400 p-4 sm:p-6">
+            <div className="w-full space-y-2.5">
+              {T.rows.map(([a, b, st]) => (
+                <div key={a} className="bg-white rounded-lg p-3 shadow-card flex flex-wrap items-center justify-between gap-2 hover:-translate-y-0.5 transition-transform">
+                  <div className="min-w-0 flex-1"><p className="text-sm font-semibold truncate">{a}</p><p className="text-xs text-muted truncate">{b}</p></div>
+                  <StatusBadge status={st} />
+                </div>
+              ))}
+              <div className="rounded-lg bg-pine-950/10 px-3 py-2 text-xs text-pine-950 flex items-center justify-between gap-2">
+                <span className="font-semibold">Private by default</span>
+                <span>Donor details stay with organisers</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -158,7 +176,7 @@ export function Home() {
             <div className="flex transition-transform duration-500 ease-out" style={{ transform: `translateX(-${slide * 100}%)` }}>
               {cases.map((c) => (
                 <div key={c.t} className="w-full shrink-0">
-                  <CaseCard c={c} imgHeight="h-60" />
+                  <CaseCard c={c} />
                 </div>
               ))}
             </div>
@@ -245,7 +263,21 @@ export function Home() {
             <p className="text-sm sm:text-base text-white/80 mt-3.5 sm:mt-4 leading-relaxed">Some committees have an Amir who checks in weekly, others have a lead who runs everything daily. Create your own roles, choose what each can see or manage, and share the work.</p>
             <div className="mt-8 flex gap-3 flex-wrap"><Button variant="gold" to="/organisations">Explore roles</Button><Button className="!bg-transparent border border-white/30 hover:!bg-white/10" to="/signup">Create your workspace</Button></div>
           </div></Reveal>
-          <Reveal dir="right"><div className="rounded-xl overflow-hidden aspect-[4/3]"><Photo src={IMG.committee} alt="Committee planning together" className="hover:scale-105" /></div></Reveal>
+          <Reveal dir="right">
+            <div className="rounded-xl bg-white/10 border border-white/15 p-5 space-y-2.5">
+              {[
+                ['Administrator', 'Full access & verification'],
+                ['Amir / oversight', 'View programmes & approvals'],
+                ['Committee lead', 'Pledges, events & logistics'],
+                ['Committee member', 'Assigned areas only'],
+              ].map(([role, access]) => (
+                <div key={role} className="rounded-lg bg-white/10 px-4 py-3 flex items-center justify-between gap-3">
+                  <span className="font-semibold text-sm text-ivory-50">{role}</span>
+                  <span className="text-xs text-mint">{access}</span>
+                </div>
+              ))}
+            </div>
+          </Reveal>
         </div>
       </section>
 

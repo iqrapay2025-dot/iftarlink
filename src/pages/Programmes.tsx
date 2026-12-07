@@ -115,9 +115,10 @@ export function NewProgramme() {
     setErr(n)
     if (Object.keys(n).length) return
     const id = st.addProgramme({ name: f.name, season: f.name, start: f.start, end: f.end, status: 'draft', notes: f.notes })
+    const defaultContact = [st.currentUser?.name || st.org.name, st.org.phone].filter(Boolean).join(' · ')
     ;[...sel].sort().forEach((d) => {
       const day = days.indexOf(d) + 1
-      st.addEvent({ programmeId: id, name: `Iftar · Day ${day}`, day, date: d, time: f.time, venue: f.venue, expected: Number(f.expected) || 300, status: 'draft', deadline: addDays(d, -1), contact: 'Hajiya Fatima Bello · +234 802 555 0142', notes: '', pattern: (preset as 'daily') || 'custom' })
+      st.addEvent({ programmeId: id, name: `Iftar · Day ${day}`, day, date: d, time: f.time, venue: f.venue, expected: Number(f.expected) || 300, status: 'draft', deadline: addDays(d, -1), contact: defaultContact, notes: '', pattern: (preset as 'daily') || 'custom' })
     })
     toast(`Programme created with ${sel.size} draft events`); navigate('/app/programmes')
   }

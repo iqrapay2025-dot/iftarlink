@@ -3,7 +3,7 @@ import { LayoutDashboard, CalendarRange, CalendarDays, HandCoins, Repeat, Users,
 import { Link, match, navigate } from '../lib/router'
 import { syncApi } from '../lib/api'
 import { sbSignOut } from '../lib/supabase'
-import { Avatar, Badge, cn, Logo, Menu, useExit } from './ui'
+import { Avatar, cn, Logo, Menu, useExit } from './ui'
 import { useStore } from '../lib/store'
 
 type NavItem = { to: string; label: string; short?: string; icon: typeof LayoutDashboard; exact?: boolean }
@@ -22,7 +22,7 @@ const active = (path: string, n: NavItem) => (n.exact ? path === n.to : path.sta
 
 export function AppShell({ path, children }: { path: string; children: ReactNode }) {
   const [drawer, setDrawer] = useState(false)
-  const { org, events, programmes, activity, isDemo } = useStore()
+  const { org, events, programmes, activity, currentUser, setCurrentUser } = useStore()
   const ex = useExit(drawer, 230)
   const [notif, setNotif] = useState(false)
   useEffect(() => {
@@ -76,12 +76,12 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
       trigger={
         <div className="px-3 py-2.5 rounded-md bg-white/8 hover:bg-white/12 transition-colors flex items-center gap-2.5 w-full">
           {org.logoUrl ? (
-            <img src={org.logoUrl} alt={org.name} className="size-8 rounded-md object-cover bg-white shrink-0" />
+            <img src={org.logoUrl} alt={org.name || 'Organisation logo'} className="size-8 rounded-md object-cover bg-white shrink-0" />
           ) : (
-            <span className="size-8 rounded-md bg-gold-400 text-pine-950 font-extrabold flex items-center justify-center shrink-0">{org.name.trim()[0] ?? 'A'}</span>
+            <span className="size-8 rounded-md bg-gold-400 text-pine-950 font-extrabold flex items-center justify-center shrink-0">{org.name.trim()[0] || currentUser?.name?.trim()[0] || 'I'}</span>
           )}
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-white truncate">{org.name}</span>
+            <span className="block text-sm font-semibold text-white truncate">{org.name || 'Your organisation'}</span>
             <span className="block text-xs text-pine-200 truncate">{activeProg?.name ?? 'Workspace'}</span>
           </span>
           <ChevronsUpDown size={16} className="text-pine-200 shrink-0" />
@@ -94,8 +94,8 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
       { label: 'Organisation settings', onClick: () => navigate('/app/settings') },
       { label: 'View public site', onClick: () => navigate('/') },
       'sep',
-      { label: 'Sign out', onClick: () => { void sbSignOut(); void syncApi('/api/auth/signout', 'POST'); navigate('/signin') } },
-    ]} trigger={<span className="flex items-center gap-2"><Avatar name="Fatima Bello" size={34} /></span>} />
+      { label: 'Sign out', onClick: () => { setCurrentUser(null); void sbSignOut(); void syncApi('/api/auth/signout', 'POST'); navigate('/signin') } },
+    ]} trigger={<span className="flex items-center gap-2"><Avatar name={currentUser?.name || org.name || 'Organiser'} size={34} /></span>} />
   )
   const notifMenu = (mobile = false) => (
     <div className="relative">
@@ -119,12 +119,6 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
         <Link to="/app" className="px-1 py-1.5 mb-3"><Logo dark /></Link>
         <OrgBlock />
         <div className="mt-4 flex-1 overflow-y-auto no-scrollbar"><NavList /></div>
-        {isDemo && (
-          <div className="mt-3 rounded-md bg-pine-950/60 p-3 text-xs text-pine-100/80 leading-relaxed">
-            <p className="font-semibold text-gold-400 mb-0.5">Demonstration workspace</p>
-            Sample data for a fictional organisation. Nothing here is real.
-          </div>
-        )}
       </aside>
 
       {/* mobile top bar */}
@@ -145,12 +139,6 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
             <div className="mt-4 flex-1 overflow-y-auto no-scrollbar"><NavList onPick={() => setDrawer(false)} /></div>
             <div className="pt-3 mt-3 border-t border-white/10 space-y-3">
               <Link to={previewTo} onClick={() => setDrawer(false)} className="flex items-center gap-2.5 px-3 py-2 rounded-full text-sm font-medium text-gold-400 hover:bg-white/8"><ExternalLink size={16} />Preview public page</Link>
-              {isDemo && (
-                <div className="rounded-md bg-pine-950/60 p-3 text-xs text-pine-100/80 leading-relaxed">
-                  <p className="font-semibold text-gold-400 mb-0.5">Demonstration workspace</p>
-                  Sample data for a fictional organisation. Nothing here is real.
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -160,12 +148,11 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
         {/* desktop top bar */}
         <div className="hidden lg:flex items-center justify-between h-16 px-8 sticky top-0 z-20 bg-ivory-100/85 backdrop-blur">
           <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
-            <span className="text-muted">{org.name}</span>
+            <span className="text-muted">{org.name || 'Workspace'}</span>
             {crumbs.map((c, i) => (
               <span key={i} className="flex items-center gap-2"><span className="text-faint">/</span>
                 {c.to ? <Link to={c.to} className="text-muted hover:text-ink hover:underline">{c.label}</Link> : <span className="font-semibold text-ink">{c.label}</span>}</span>
             ))}
-            {isDemo && <Badge tone="gold" className="ml-3">Demo data</Badge>}
           </nav>
           <div className="flex items-center gap-3">
             <Link to={previewTo} className="inline-flex items-center gap-1.5 text-sm font-medium text-pine-700 hover:underline"><ExternalLink size={15} />Preview public page</Link>
@@ -174,7 +161,6 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
           </div>
         </div>
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-12 max-w-[1280px] w-full mx-auto"><div key={path} className="anim-page">{children}</div></main>
-        {isDemo && <div className="lg:hidden bg-gold-50 border-t border-gold-100 text-xs text-gold-700 text-center py-1.5 mb-[68px]">Demonstration data · fictional organisation</div>}
       </div>
 
       {/* mobile bottom nav */}

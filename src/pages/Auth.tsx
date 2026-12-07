@@ -33,6 +33,7 @@ function AuthLayout({ title, desc, children, foot }: { title: string; desc: stri
 }
 
 export function SignIn() {
+  const { setCurrentUser } = useStore()
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
   const [err, setErr] = useState<{ email?: string; pw?: string; form?: string }>({})
@@ -68,19 +69,22 @@ export function SignIn() {
     setBusy(true)
     try {
       if (isSupabaseEnabled && pw !== 'wrong-password') {
-        const { error: sbErr } = await sbSignIn(email, pw)
+        const { data: sbData, error: sbErr } = await sbSignIn(email, pw)
         if (!sbErr) {
+          const fullName = (sbData?.user?.user_metadata?.full_name as string | undefined) || email.split('@')[0]
+          setCurrentUser({ name: fullName, email: email.trim() })
           void syncApi('/api/auth/signin', 'POST', { email, password: pw })
           navigate('/app')
           return
         }
-        // Try local SQLite demo account fallback if user isn't registered in Supabase yet
+        // Try local SQLite fallback if user isn't registered in Supabase yet
         if (!sbErr.message.toLowerCase().includes('invalid login')) {
           setErr({ form: sbErr.message })
           return
         }
       }
-      await apiFetch('/api/auth/signin', { method: 'POST', body: JSON.stringify({ email, password: pw }) })
+      const res = await apiFetch<{ user?: { name?: string; email?: string } }>('/api/auth/signin', { method: 'POST', body: JSON.stringify({ email, password: pw }) })
+      setCurrentUser({ name: res?.user?.name || email.split('@')[0], email: email.trim() })
       navigate('/app')
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'We could not sign you in with those details.'
@@ -97,7 +101,6 @@ export function SignIn() {
         <Field label="Password" required error={err.pw}><Input type="password" autoComplete="current-password" value={pw} invalid={!!err.pw} onChange={(e) => setPw(e.target.value)} /></Field>
         <div className="flex justify-between items-center"><Checkbox checked onChange={() => {}} label="Keep me signed in" /><button type="button" onClick={() => setForgot({ open: true, email, err: '', sent: false })} className="text-sm font-medium text-pine-700 hover:underline">Forgot password?</button></div>
         <Button type="submit" size="lg" className="w-full" loading={busy}>Sign in</Button>
-        <p className="text-xs text-muted text-center">Prototype: any valid email and a 6+ character password will open the demo workspace.</p>
       </form>
       <Modal
         open={forgot.open}
@@ -139,7 +142,10 @@ export function SignIn() {
 }
 
 export function SignUp() {
-  const [f, setF] = useState({ name: '', email: '', pw: '', agree: false })
+  const { setCurrentUser } = useStore()
+  const inviteParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+  const invitedOrg = inviteParams?.get('invite') || ''
+  const [f, setF] = useState({ name: '', email: inviteParams?.get('email') || '', pw: '', agree: false })
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [verifyEmail, setVerifyEmail] = useState<string | null>(null)
@@ -160,10 +166,13 @@ export function SignUp() {
           setErr({ form: sbErr.message })
           return
         }
+        setCurrentUser({ name: f.name.trim(), email: f.email.trim() })
         if (!data?.session) {
           setVerifyEmail(f.email.trim())
           return
         }
+      } else {
+        setCurrentUser({ name: f.name.trim(), email: f.email.trim() })
       }
       void syncApi('/api/auth/signup', 'POST', { name: f.name, email: f.email, password: f.pw })
       navigate('/onboarding')
@@ -191,6 +200,7 @@ export function SignUp() {
   return (
     <AuthLayout title="Create your account" desc="You will set up your organisation in the next step. It takes about three minutes." foot={<>Already have an account? <Link to="/signin" className="font-semibold text-pine-700 hover:underline">Sign in</Link></>}>
       <form onSubmit={submit} className="space-y-4" noValidate>
+        {invitedOrg && <Alert tone="info" title="Committee invitation">You have been invited to join an organisation committee on IftarLink. Create your account with the invited email below.</Alert>}
         {err.form && <Alert tone="error" title="Could not create account">{err.form}</Alert>}
         <Field label="Full name" required error={err.name}><Input value={f.name} invalid={!!err.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" placeholder="e.g. Ibrahim Abdulkareem" /></Field>
         <Field label="Email address" required error={err.email}><Input type="email" value={f.email} invalid={!!err.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
@@ -296,7 +306,7 @@ export function Onboarding() {
           {step === 0 && (
             <div className="space-y-5">
               <div><h1 className="text-2xl font-semibold text-pine-950">Tell us about your organisation</h1><p className="text-muted mt-1">This is shown on your public event pages so contributors know who is asking.</p></div>
-              <Field label="Organisation name" required error={err.name}><Input value={org.name} invalid={!!err.name} onChange={(e) => setOrg({ ...org, name: e.target.value })} placeholder="e.g. Al-Huda Islamic Centre" /></Field>
+              <Field label="Organisation name" required error={err.name}><Input value={org.name} invalid={!!err.name} onChange={(e) => setOrg({ ...org, name: e.target.value })} placeholder="e.g. Lagos Central Mosque" /></Field>
               <div className="grid sm:grid-cols-2 gap-4">
                 <Field label="City or town" required error={err.city}><Input value={org.city} invalid={!!err.city} onChange={(e) => setOrg({ ...org, city: e.target.value })} placeholder="Lagos" /></Field>
                 <Field label="Country"><Select value={org.country} onChange={(e) => setOrg({ ...org, country: e.target.value })}><option>Nigeria</option><option>Ghana</option><option>United Kingdom</option><option>Other</option></Select></Field>
