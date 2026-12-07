@@ -185,24 +185,24 @@ function AddVolunteer({ onClose }: { onClose: () => void }) {
 export function VolunteersPage() {
   const st = useStore(); const toast = useToast(); const loading = useLoading(450)
   const [tab, setTab] = useState('coverage'); const upcoming = st.events.filter((e) => e.status !== 'completed')
-  const [ev, setEv] = useState(upcoming[0].id); const [q, setQ] = useState(''); const [add, setAdd] = useState(false); const [addV, setAddV] = useState(false); const [sf, setSf] = useState('all')
+  const [ev, setEv] = useState(''); const eventId = upcoming.find((e) => e.id === ev)?.id ?? upcoming[0]?.id ?? ''; const [q, setQ] = useState(''); const [add, setAdd] = useState(false); const [addV, setAddV] = useState(false); const [sf, setSf] = useState('all')
   const tot = upcoming.map((e) => st.eventVolunteers(e.id))
   const needed = tot.reduce((a, t) => a + t.needed, 0), conf = tot.reduce((a, t) => a + t.confirmed, 0), pend = tot.reduce((a, t) => a + t.pending, 0)
   const sigRows = useMemo(() => st.signups.filter((s) => { const r = st.vroles.find((x) => x.id === s.roleId); return r && (sf === 'all' || s.status === sf) && st.events.find((e) => e.id === r.eventId)?.status !== 'completed' }).slice(0, 100), [st.signups, st.vroles, st.events, sf])
   return (
     <div>
       <PageHeader title="Volunteers" desc="Publish roles and shifts, take sign-ups from a link, and see where you still need people."
-        actions={<><Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(`${typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'}/e/${ev}#volunteer`); toast('Registration link copied') }}><Link2 size={15} />Copy sign-up link</Button><Button onClick={() => setAddV(true)}><UserPlus size={16} />Add volunteer</Button></>} />
+        actions={<>{eventId ? <Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(`${typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'}/e/${eventId}#volunteer`); toast('Registration link copied') }}><Link2 size={15} />Copy sign-up link</Button> : <Button variant="secondary" to="/app/events/new">Create event to share sign-up link</Button>}<Button onClick={() => setAddV(true)}><UserPlus size={16} />Add volunteer</Button></>} />
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <Stat label="Places needed (upcoming)" value={needed} /><Stat label="Confirmed" value={conf} sub={`${Math.round((conf / needed) * 100)}% of places`} /><Stat label="Awaiting confirmation" value={pend} sub="Needs a decision" /><Stat label="Directory" value={st.volunteers.length} sub="People registered" />
+        <Stat label="Places needed (upcoming)" value={needed} /><Stat label="Confirmed" value={conf} sub={`${needed ? Math.round((conf / needed) * 100) : 0}% of places`} /><Stat label="Awaiting confirmation" value={pend} sub="Needs a decision" /><Stat label="Directory" value={st.volunteers.length} sub="People registered" />
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'coverage', label: 'Coverage & shifts' }, { value: 'signups', label: 'Sign-ups', count: pend }, { value: 'directory', label: 'Directory', count: st.volunteers.length }]} />
       {loading ? <div className="space-y-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}</div> : <>
         {tab === 'coverage' && (() => {
-          const evStats = st.eventVolunteers(ev)
+          const evStats = st.eventVolunteers(eventId)
           const evGap = Math.max(evStats.needed - evStats.confirmed, 0)
           return (
-            <div>
+            eventId ? <div>
               <Card className="!p-4 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
                   <div className="flex items-center gap-2.5 shrink-0">
@@ -210,7 +210,7 @@ export function VolunteersPage() {
                     <span className="text-sm font-semibold text-ink">Viewing event</span>
                   </div>
                   <div className="w-full sm:w-80">
-                    <Select aria-label="Viewing event" value={ev} onChange={(e) => setEv(e.target.value)}>
+                    <Select aria-label="Viewing event" value={eventId} onChange={(e) => setEv(e.target.value)}>
                       {upcoming.map((e) => <option key={e.id} value={e.id}>{e.name} · {fmtDate(e.date)}</option>)}
                     </Select>
                   </div>
@@ -223,8 +223,8 @@ export function VolunteersPage() {
                   <Button size="sm" onClick={() => setAdd(true)}><Plus size={15} />Add role</Button>
                 </div>
               </Card>
-              <EventRoles eventId={ev} hideAdd />
-            </div>
+              <EventRoles eventId={eventId} hideAdd />
+            </div> : <Card><EmptyState title="No upcoming iftar events" desc="Create an event before publishing volunteer roles and shifts." action={<Button to="/app/events/new">Create first event</Button>} /></Card>
           )
         })()}
         {tab === 'signups' && (<div>
@@ -248,7 +248,7 @@ export function VolunteersPage() {
           </div></div>)}
       </>}
       {addV && <AddVolunteer onClose={() => setAddV(false)} />}
-      {add && <AddRoleModal eventId={ev} onClose={() => setAdd(false)} />}
+      {add && eventId && <AddRoleModal eventId={eventId} onClose={() => setAdd(false)} />}
     </div>
   )
 }

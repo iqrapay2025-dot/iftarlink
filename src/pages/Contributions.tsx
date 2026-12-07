@@ -388,9 +388,10 @@ export function ContributionsPage() {
   const [addFin, setAddFin] = useState(false)
   const loading = useLoading(450)
   const upcoming = st.events.filter((e) => e.status !== 'completed')
-  const [ev, setEv] = useState(upcoming[0].id)
+  const [ev, setEv] = useState('')
+  const eventId = st.events.find((e) => e.id === ev)?.id ?? upcoming[0]?.id ?? st.events[0]?.id ?? ''
   const awaiting = st.contributions.filter((c) => c.status === 'submitted' && st.events.find((e) => e.id === c.eventId)?.status !== 'completed').length
-  const evSummary = st.eventSummary(ev)
+  const evSummary = st.eventSummary(eventId)
   return (
     <div>
       <PageHeader title="Contributions" desc="What each iftar needs, what has been pledged, and what has actually arrived."
@@ -404,25 +405,31 @@ export function ContributionsPage() {
       {loading ? <div className="space-y-3">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-16" />)}</div> : <>
         {tab === 'req' && (
           <div>
-            <Card className="!p-4 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="size-9 rounded-lg bg-pine-50 text-pine-700 flex items-center justify-center"><CalendarDays size={17} /></span>
-                  <span className="text-sm font-semibold text-ink">Viewing event</span>
-                </div>
-                <div className="w-full sm:w-80">
-                  <Select aria-label="Viewing event" value={ev} onChange={(e) => setEv(e.target.value)}>
-                    {st.events.map((e) => <option key={e.id} value={e.id}>{e.name} · {fmtDate(e.date)}{e.status === 'completed' ? ' (completed)' : ''}</option>)}
-                  </Select>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="gold">{Math.round(evSummary.covered * 100)}% pledged</Badge>
-                <Badge tone="green">{Math.round(evSummary.received * 100)}% received</Badge>
-                <Badge tone={evSummary.openItems > 0 ? 'red' : 'solid'}>{evSummary.openItems > 0 ? `${evSummary.openItems} items still needed` : 'All items covered'}</Badge>
-              </div>
-            </Card>
-            <RequirementsPanel eventId={ev} />
+            {!eventId ? (
+              <Card><EmptyState title="No iftar events yet" desc="Create an event before listing the food and supplies it needs." action={<Button to="/app/events/new">Create first event</Button>} /></Card>
+            ) : (
+              <>
+                <Card className="!p-4 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="size-9 rounded-lg bg-pine-50 text-pine-700 flex items-center justify-center"><CalendarDays size={17} /></span>
+                      <span className="text-sm font-semibold text-ink">Viewing event</span>
+                    </div>
+                    <div className="w-full sm:w-80">
+                      <Select aria-label="Viewing event" value={eventId} onChange={(e) => setEv(e.target.value)}>
+                        {st.events.map((e) => <option key={e.id} value={e.id}>{e.name} · {fmtDate(e.date)}{e.status === 'completed' ? ' (completed)' : ''}</option>)}
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="gold">{Math.round(evSummary.covered * 100)}% pledged</Badge>
+                    <Badge tone="green">{Math.round(evSummary.received * 100)}% received</Badge>
+                    <Badge tone={evSummary.openItems > 0 ? 'red' : 'solid'}>{evSummary.openItems > 0 ? `${evSummary.openItems} items still needed` : 'All items covered'}</Badge>
+                  </div>
+                </Card>
+                <RequirementsPanel eventId={eventId} />
+              </>
+            )}
           </div>
         )}
         {tab === 'pledges' && <ContributionsTable />}
