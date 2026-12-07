@@ -1,14 +1,15 @@
 import { useEffect, type JSX } from 'react'
-import { match, usePath } from './lib/router'
-import { StoreProvider } from './lib/store'
-import { InitialLoader, ToastProvider } from './components/ui'
+import { match, navigate, usePath } from './lib/router'
+import { StoreProvider, useStore } from './lib/store'
+import { isSupabaseEnabled } from './lib/supabase'
+import { BrandLoader, InitialLoader, ToastProvider } from './components/ui'
 import { AppShell } from './components/Shell'
 import { SiteLayout } from './components/SiteLayout'
 import { Home } from './pages/SiteHome'
 import { ContactPage, FeaturesPage, HowItWorksPage, NotFoundPage, OrganisationsPage, TrustPage } from './pages/SitePages'
 import { PlansPage } from './pages/PlansPage'
 import { TermsPage } from './pages/TermsPage'
-import { Onboarding, SignIn, SignUp } from './pages/Auth'
+import { Onboarding, ResetPassword, SignIn, SignUp } from './pages/Auth'
 import { Overview } from './pages/Overview'
 import { NewProgramme, ProgrammeDetail, ProgrammesPage } from './pages/Programmes'
 import { EventDetail, EventsPage, NewEvent } from './pages/Events'
@@ -20,6 +21,18 @@ import { SettingsPage } from './pages/Settings'
 import { ManagePledge, PublicEvent } from './pages/PublicEvent'
 import { AdminPage } from './pages/Admin'
 
+function AuthGuard({ children }: { children: JSX.Element }) {
+  const { authReady, currentUser } = useStore()
+  useEffect(() => {
+    if (isSupabaseEnabled && authReady && !currentUser) {
+      navigate('/signin', { replace: true })
+    }
+  }, [authReady, currentUser])
+  if (isSupabaseEnabled && !authReady) return <BrandLoader fullScreen />
+  if (isSupabaseEnabled && !currentUser) return <SignIn />
+  return children
+}
+
 function Routes({ path }: { path: string }) {
   let m: Record<string, string> | null
   const wrap = (n: JSX.Element) => <div key={path} className="anim-page">{n}</div>
@@ -27,7 +40,8 @@ function Routes({ path }: { path: string }) {
   if (site[path]) return <SiteLayout path={path}><div key={path} className="anim-page">{site[path]}</div></SiteLayout>
   if (path === '/signin') return wrap(<SignIn />)
   if (path === '/signup') return wrap(<SignUp />)
-  if (path === '/onboarding') return wrap(<Onboarding />)
+  if (path === '/reset-password') return wrap(<ResetPassword />)
+  if (path === '/onboarding') return wrap(<AuthGuard><Onboarding /></AuthGuard>)
   if (path === '/admin') return wrap(<AdminPage />)
   if ((m = match('/e/:id', path))) return wrap(<PublicEvent id={m.id} />)
   if ((m = match('/e/:id/manage/:cid', path))) return wrap(<ManagePledge eventId={m.id} cid={m.cid} />)
@@ -46,7 +60,7 @@ function Routes({ path }: { path: string }) {
     else if (path === '/app/logistics') page = <LogisticsPage />
     else if (path === '/app/settings') page = <SettingsPage />
     else page = <Overview />
-    return <AppShell path={path}>{page}</AppShell>
+    return <AuthGuard><AppShell path={path}>{page}</AppShell></AuthGuard>
   }
   return <SiteLayout path={path}><NotFoundPage /></SiteLayout>
 }

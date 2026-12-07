@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { CalendarClock, Copy, Phone, Plus, Repeat, Truck } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, OptionCards, PageHeader, Segmented, Select, Stat, StatusBadge, Textarea, WhatsAppIcon, cn, fmt, useToast, useLoading, Skeleton } from '../components/ui'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, OptionCards, PageHeader, Segmented, Select, Stat, StatusBadge, Textarea, WhatsAppIcon, cn, fmt, formatMoney, useToast, useLoading, Skeleton } from '../components/ui'
 import { useStore } from '../lib/store'
-import { addDays, fmtDate, TODAY, type Entry, type Sponsorship } from '../lib/data'
+import { addDays, fmtDate, todayIso, type Entry, type Sponsorship } from '../lib/data'
 
 const ARR = { bulk: 'Bulk (one delivery)', daily: 'Daily', periodic: 'Periodic' }
 export const sumSp = (s: Sponsorship) => {
@@ -31,7 +31,7 @@ const batchStatus = (es: Entry[]) => {
 function NewSponsorship({ onClose }: { onClose: () => void }) {
   const st = useStore(); const toast = useToast()
   const up = st.events.filter((e) => e.status !== 'completed')
-  const [f, setF] = useState({ sponsor: '', phone: '', email: '', item: 'Bottled water', unit: 'bottles', qty: '', arrangement: 'daily' as 'bulk' | 'daily' | 'periodic', every: '3', bulkDate: addDays(TODAY, 1), note: '' })
+  const [f, setF] = useState({ sponsor: '', phone: '', email: '', item: 'Bottled water', unit: 'bottles', qty: '', arrangement: 'daily' as 'bulk' | 'daily' | 'periodic', every: '3', bulkDate: addDays(todayIso(st.org.timezone), 1), note: '' })
   const [days, setDays] = useState<Set<string>>(new Set())
   const [err, setErr] = useState<Record<string, string>>({})
   const toggle = (id: string) => setDays((d) => { const n = new Set(d); n.has(id) ? n.delete(id) : n.add(id); return n })
@@ -114,8 +114,9 @@ function ChangeModal({ sp, onClose }: { sp: Sponsorship; onClose: () => void }) 
       st.updateSponsorship(sp.id, { status: 'changed', entries: sp.entries.map((e) => (e.status === 'expected' ? { ...e, qty: Number(qty) } : e)) }, `Quantity changed from ${remaining[0]?.qty} to ${qty} ${sp.unit} per event for ${remaining.length} upcoming deliveries.${reason ? ' Reason: ' + reason : ''}`)
       toast('Commitment updated. Affected requirements show the new gap.')
     } else {
-      st.updateSponsorship(sp.id, { status: 'withdrawn', entries: sp.entries.map((e) => (e.status === 'expected' ? { ...e, status: 'cancelled' } : e)) }, `Withdrawn.${reason ? ' Reason: ' + reason : ''}${cash ? ` Proposed alternative: ₦${Number(amount).toLocaleString()} cash. Counts only once received.` : ''}`)
-      if (cash && Number(amount) > 0) st.addFinancial({ date: TODAY, amount: Number(amount), method: 'cash', status: 'expected', eventId: 'all', who: sp.sponsor, ref: '', note: `Proposed alternative to withdrawn ${sp.item}. Not received yet.` })
+      const currMoney = cash && Number(amount) > 0 ? formatMoney(Number(amount), st.org.currency, st.org.locale) : ''
+      st.updateSponsorship(sp.id, { status: 'withdrawn', entries: sp.entries.map((e) => (e.status === 'expected' ? { ...e, status: 'cancelled' } : e)) }, `Withdrawn.${reason ? ' Reason: ' + reason : ''}${currMoney ? ` Proposed alternative: ${currMoney} cash. Counts only once received.` : ''}`)
+      if (cash && Number(amount) > 0) st.addFinancial({ date: todayIso(st.org.timezone), amount: Number(amount), method: 'cash', status: 'expected', eventId: 'all', who: sp.sponsor, ref: '', note: `Proposed alternative to withdrawn ${sp.item}. Not received yet.` })
       toast('Sponsorship withdrawn. The needs remain visible as outstanding.')
     }
     onClose()
@@ -132,7 +133,7 @@ function ChangeModal({ sp, onClose }: { sp: Sponsorship; onClose: () => void }) 
       {mode === 'qty' ? <Field label={`New quantity per remaining event (${sp.unit})`} required error={err} hint={`Applies to ${remaining.length} upcoming deliveries.`}><Input type="number" min={1} inputMode="numeric" value={qty} invalid={!!err} placeholder="e.g. 50" onChange={(e) => setQty(e.target.value)} /></Field> : (
         <div className="space-y-3">
           <Checkbox checked={cash} onChange={setCash} label="Sponsor offered money instead" />
-          {cash && <Field label="Proposed amount (₦)" required error={err} hint="Saved as expected. It becomes received only when you confirm the money arrived."><Input type="number" min={1} inputMode="numeric" value={amount} invalid={!!err} placeholder="e.g. 120000" onChange={(e) => setAmount(e.target.value)} /></Field>}
+          {cash && <Field label={`Proposed amount (${st.org.currency || 'NGN'})`} required error={err} hint="Saved as expected. It becomes received only when you confirm the money arrived."><Input type="number" min={1} inputMode="numeric" value={amount} invalid={!!err} placeholder="e.g. 120000" onChange={(e) => setAmount(e.target.value)} /></Field>}
         </div>
       )}
       <Field label="Internal reason" hideOptional hint="Private. Helps the committee plan; never shown publicly."><Textarea value={reason} placeholder="e.g. Supplier delay or schedule change" onChange={(e) => setReason(e.target.value)} /></Field>
@@ -145,8 +146,9 @@ function ChangeModal({ sp, onClose }: { sp: Sponsorship; onClose: () => void }) 
 /* ---------- Detail ---------- */
 function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   const st = useStore(); const toast = useToast()
-  const sp = st.sponsorships.find((s) => s.id === id)!
+  const sp = st.sponsorships.find((s) => s.id === id)
   const [rec, setRec] = useState<string | null>(null); const [chg, setChg] = useState(false)
+  if (!sp) return null
   const m = sumSp(sp)
   const digits = sp.phone.replace(/[^\d]/g, '')
   return (
@@ -191,7 +193,7 @@ export function SponsorshipsPage() {
   const [filter, setFilter] = useState('all'); const [add, setAdd] = useState(false); const [open, setOpen] = useState<string | null>(null)
   const rows = st.sponsorships.filter((s) => filter === 'all' || (filter === 'attention' ? s.status === 'changed' || s.status === 'withdrawn' || s.entries.some((e) => e.status === 'missed' || e.status === 'partial') : s.status === filter))
   const active = st.sponsorships.filter((s) => s.status === 'active' || s.status === 'changed')
-  const dueSoon = active.flatMap((s) => s.entries.filter((e) => e.status === 'expected' && e.batch <= addDays(TODAY, 2)).map((e) => ({ s, e })))
+  const dueSoon = active.flatMap((s) => s.entries.filter((e) => e.status === 'expected' && e.batch <= addDays(todayIso(st.org.timezone), 2)).map((e) => ({ s, e })))
   return (
     <div>
       <PageHeader title="Recurring sponsorships" desc="Sponsors who commit to supply an item across several iftar days. Each delivery is recorded on its own." actions={<Button onClick={() => setAdd(true)}><Plus size={16} />Add sponsorship</Button>} />

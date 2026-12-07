@@ -1,7 +1,8 @@
+import crypto from 'node:crypto'
 import http from 'node:http'
 import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
 import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
-import { isEmailConfigured, sendCommitteeInviteEmail, sendFinancialNotificationEmail, sendLeadershipEndorsementEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
+import { isEmailConfigured, sendCommitteeInviteEmail, sendContactFormEmail, sendFinancialNotificationEmail, sendLeadershipEndorsementEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
 import { getSupabaseAdmin } from './supabaseAdmin.mjs'
 import { MODULES } from './seed.mjs'
 
@@ -85,11 +86,23 @@ function checkPermission(req, moduleName, requiredLevel = 'manage') {
   return level === 'manage'
 }
 
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8')
+  const bb = Buffer.from(String(b || ''), 'utf8')
+  if (ba.length === 0 || ba.length !== bb.length) return false
+  return crypto.timingSafeEqual(ba, bb)
+}
+
 async function isPlatformAdmin(req) {
   const adminKey = String(process.env.ADMIN_ACCESS_KEY || '').trim()
-  if (adminKey && String(req.headers['x-admin-key'] || '') === adminKey) return true
-
   const rawEmails = String(process.env.ADMIN_EMAILS || '').trim()
+
+  if (!adminKey && !rawEmails) {
+    return !STRICT_AUTH && process.env.NODE_ENV !== 'production'
+  }
+
+  if (adminKey && safeEqual(req.headers['x-admin-key'] || '', adminKey)) return true
+
   if (rawEmails) {
     const allowed = rawEmails.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
     const session = getSession(req)
@@ -103,10 +116,9 @@ async function isPlatformAdmin(req) {
         if (!error && data?.user?.email && allowed.includes(data.user.email.toLowerCase())) return true
       }
     }
-    return false
   }
 
-  return !STRICT_AUTH
+  return false
 }
 
 const server = http.createServer(async (req, res) => {
@@ -180,16 +192,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Enter a valid email and 6+ character password' })
       }
       const user = db.prepare('SELECT * FROM profiles WHERE email = ?').get(email)
-      // Allow prototype demo sign-in cleanly for non-wrong passwords while strictly checking stored accounts
-      if (user && !verifyPassword(password, user.password_hash)) {
-        return sendJson(res, 401, { error: 'Invalid email or password' })
-      }
-      if (!user && password === 'wrong-password') {
+      if (!user || !verifyPassword(password, user.password_hash)) {
         return sendJson(res, 401, { error: 'Invalid email or password' })
       }
 
-      const orgId = user?.org_id || getDefaultOrgId()
-      const userId = user?.id || 'user_demo'
+      const orgId = user.org_id
+      const userId = user.id
       const token = newToken(24)
       db.prepare('INSERT INTO sessions (token, user_id, org_id, expires_at) VALUES (?, ?, ?, ?)').run(
         token,
@@ -200,7 +208,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(
         res,
         200,
-        { user: { id: userId, name: user?.full_name || 'Demo Organiser', email, orgId, roleId: user?.role_id || 'owner' } },
+        { user: { id: userId, name: user.full_name, email, orgId, roleId: user.role_id || 'owner' } },
         { 'Set-Cookie': serializeSessionCookie(token) },
       )
     }
@@ -219,13 +227,90 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true })
     }
 
+    if (pathname === '/api/contact' && method === 'POST') {
+      if (!allowRequest(ip, 'contact', 10, 60_000)) return sendJson(res, 429, { error: 'Too many requests' })
+      const body = await readJson(req)
+      const name = String(body.name || '').trim()
+      const email = String(body.email || '').trim()
+      const message = String(body.message || '').trim()
+      const org = String(body.org || '').trim()
+      if (!name || !/^\S+@\S+\.\S+$/.test(email) || message.length < 10) {
+        return sendJson(res, 400, { error: 'Provide your name, a valid email, and a short message' })
+      }
+      const emailRes = await sendContactFormEmail({ name, org, email, message })
+      return sendJson(res, 200, { ok: true, emailSent: emailRes.sent })
+    }
+
     // ---------------- Public Endpoints (Zero-Login, Privacy-by-Default) ----------------
     let m
     if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)$/)) && method === 'GET') {
       const eventId = decodeURIComponent(m[1])
       const ev = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
-      if (!ev || ev.status === 'draft') return sendJson(res, 404, { error: 'Public event not found' })
-      const org = db.prepare('SELECT name, slug, city, country, verification, bank_json FROM organisations WHERE id = ?').get(ev.org_id)
+      if (!ev || ev.status === 'draft') {
+        const sb = getSupabaseAdmin()
+        if (sb) {
+          const { data: sbEv } = await sb.from('iftar_events').select('*').eq('id', eventId).maybeSingle()
+          if (sbEv && sbEv.status !== 'draft') {
+            const [{ data: sbOrg }, { data: sbProg }, { data: sbReqs }, { data: sbContribs }, { data: sbRoles }, { data: sbSigs }] = await Promise.all([
+              sb.from('organisations').select('name, address, city, country, phone, email, timezone, currency, verification_status, bank_details').eq('id', sbEv.organisation_id).maybeSingle(),
+              sb.from('ramadan_programmes').select('name').eq('id', sbEv.programme_id).maybeSingle(),
+              sb.from('food_requirements').select('id, item, category, required_qty, unit, notes').eq('event_id', eventId),
+              sb.from('contributions').select('requirement_id, pledged_qty, received_qty, status').eq('event_id', eventId).eq('kind', 'item'),
+              sb.from('volunteer_roles').select('id, name, description, shift_window, required_headcount, location').eq('event_id', eventId),
+              sb.from('volunteer_signups').select('role_id, status').eq('event_id', eventId),
+            ])
+            const bd = sbOrg?.bank_details && typeof sbOrg.bank_details === 'object' ? sbOrg.bank_details : {}
+            const eventFlyers = bd.eventFlyers && typeof bd.eventFlyers === 'object' ? bd.eventFlyers : {}
+            const vp = bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}
+            const items = (sbReqs || []).map((r) => {
+              const cs = (sbContribs || []).filter((c) => c.requirement_id === r.id)
+              const pledged = cs.filter((c) => !['withdrawn', 'cancelled'].includes(c.status)).reduce((a, c) => a + Number(c.pledged_qty || 0), 0)
+              const received = cs.reduce((a, c) => a + Number(c.received_qty || 0), 0)
+              const p = Math.max(pledged, received)
+              return { id: r.id, item: r.item, category: r.category, required: Number(r.required_qty), unit: r.unit, notes: r.notes || '', pledged: p, received, stillNeeded: Math.max(Number(r.required_qty) - p, 0) }
+            })
+            const roles = (sbRoles || []).map((vr) => {
+              const confirmed = (sbSigs || []).filter((sg) => sg.role_id === vr.id && ['confirmed', 'attended'].includes(sg.status)).length
+              return { id: vr.id, name: vr.name, desc: vr.description || '', shift: vr.shift_window, needed: vr.required_headcount, location: vr.location || '', confirmed, gap: Math.max(vr.required_headcount - confirmed, 0) }
+            })
+            return sendJson(res, 200, {
+              organisation: {
+                name: sbOrg?.name || '',
+                address: sbOrg?.address || '',
+                city: sbOrg?.city || '',
+                country: sbOrg?.country || '',
+                phone: sbOrg?.phone || '',
+                email: sbOrg?.email || '',
+                timezone: sbOrg?.timezone || 'Africa/Lagos',
+                currency: sbOrg?.currency || 'NGN',
+                logoUrl: bd.logoUrl || '',
+                flyerUrl: eventFlyers[eventId] || bd.flyerUrl || '',
+                verification: sbOrg?.verification_status || 'in_review',
+                bank: { bank: bd.bank || '', name: bd.name || '', number: bd.number || '' },
+                trustSignals: { mapsUrl: vp.mapsUrl || '', imamName: vp.imamName || '', treasurerName: vp.treasurerName || '' },
+              },
+              event: {
+                id: sbEv.id,
+                name: sbEv.name,
+                programmeName: sbProg?.name || '',
+                day: sbEv.day_number,
+                date: sbEv.event_date,
+                time: sbEv.serve_time,
+                venue: sbEv.venue,
+                expected: sbEv.expected_guests,
+                deadline: sbEv.deadline || '',
+                contact: sbEv.contact || '',
+                status: sbEv.status,
+              },
+              requirements: items,
+              volunteerRoles: roles,
+            })
+          }
+        }
+        return sendJson(res, 404, { error: 'Public event not found' })
+      }
+      const org = db.prepare('SELECT name, slug, address, city, country, phone, email, timezone, currency, verification, bank_json FROM organisations WHERE id = ?').get(ev.org_id)
+      const prog = db.prepare('SELECT name FROM ramadan_programmes WHERE id = ?').get(ev.programme_id)
       const reqs = db.prepare('SELECT id, item, category, required, unit, notes FROM food_requirements WHERE event_id = ?').all(eventId)
 
       // Strip all private contributor & volunteer PII: return only aggregate pledged/received numbers
@@ -263,9 +348,44 @@ const server = http.createServer(async (req, res) => {
           return { ...vr, confirmed: filled?.count || 0, gap: Math.max(vr.needed - (filled?.count || 0), 0) }
         })
 
+      let rawBank = {}
+      try {
+        rawBank = JSON.parse(org.bank_json || '{}')
+      } catch {
+        rawBank = {}
+      }
+      const eventFlyers = rawBank.eventFlyers && typeof rawBank.eventFlyers === 'object' ? rawBank.eventFlyers : {}
+      const vp = rawBank.verificationProof && typeof rawBank.verificationProof === 'object' ? rawBank.verificationProof : {}
+
       return sendJson(res, 200, {
-        organisation: { name: org.name, city: org.city, country: org.country, verification: org.verification, bank: JSON.parse(org.bank_json) },
-        event: { id: ev.id, name: ev.name, day: ev.day, date: ev.date, time: ev.time, venue: ev.venue, deadline: ev.deadline, contact: ev.contact, notes: ev.notes, status: ev.status },
+        organisation: {
+          name: org.name,
+          address: org.address || '',
+          city: org.city,
+          country: org.country,
+          phone: org.phone || '',
+          email: org.email || '',
+          timezone: org.timezone || 'Africa/Lagos',
+          currency: org.currency || 'NGN',
+          logoUrl: rawBank.logoUrl || '',
+          flyerUrl: eventFlyers[eventId] || rawBank.flyerUrl || '',
+          verification: org.verification,
+          bank: { bank: rawBank.bank || '', name: rawBank.name || '', number: rawBank.number || '' },
+          trustSignals: { mapsUrl: vp.mapsUrl || '', imamName: vp.imamName || '', treasurerName: vp.treasurerName || '' },
+        },
+        event: {
+          id: ev.id,
+          name: ev.name,
+          programmeName: prog?.name || '',
+          day: ev.day,
+          date: ev.date,
+          time: ev.time,
+          venue: ev.venue,
+          expected: ev.expected,
+          deadline: ev.deadline,
+          contact: ev.contact,
+          status: ev.status,
+        },
         requirements: items,
         volunteerRoles: roles,
       })
@@ -354,6 +474,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/report$/)) && method === 'POST') {
+      if (!allowRequest(ip, 'public_report', 15, 60_000)) return sendJson(res, 429, { error: 'Too many requests' })
       const eventId = decodeURIComponent(m[1])
       const body = await readJson(req)
       const reason = String(body.reason || '').trim()
@@ -643,6 +764,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 401, { error: 'Authentication required' })
     }
     const orgId = session?.org_id || getDefaultOrgId()
+    if (!orgId) {
+      return sendJson(res, 400, { error: 'No local workspace organisation configured yet' })
+    }
 
     if (pathname === '/api/workspace' && method === 'GET') {
       if (!checkPermission(req, 'Programmes & events', 'view')) return sendJson(res, 403, { error: 'Forbidden' })
@@ -1127,7 +1251,12 @@ const server = http.createServer(async (req, res) => {
       const b = await readJson(req)
       const cur = db.prepare('SELECT * FROM logistics_tasks WHERE id = ? AND org_id = ?').get(id, orgId)
       if (!cur) return sendJson(res, 404, { error: 'Not found' })
-      db.prepare('UPDATE logistics_tasks SET assignee = ?, status = ?, notes = ? WHERE id = ? AND org_id = ?').run(
+      db.prepare('UPDATE logistics_tasks SET event_id = ?, items = ?, from_loc = ?, to_loc = ?, due = ?, assignee = ?, status = ?, notes = ? WHERE id = ? AND org_id = ?').run(
+        b.eventId ?? cur.event_id,
+        b.items ?? cur.items,
+        b.from ?? cur.from_loc,
+        b.to ?? cur.to_loc,
+        b.due ?? cur.due,
         b.assignee ?? cur.assignee,
         b.status ?? cur.status,
         b.notes ?? cur.notes,

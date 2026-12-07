@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Archive, Copy, Pencil, Plus } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, ConfirmDialog, Coverage, CoverageLegend, Field, Input, Modal, PageHeader, StatusBadge, Stat, Textarea, cn, fmt, naira, useToast } from '../components/ui'
+import { Alert, Badge, Button, Card, CardHeader, ConfirmDialog, Coverage, CoverageLegend, EmptyState, Field, Input, Modal, PageHeader, StatusBadge, Stat, Textarea, cn, fmt, formatMoney, useToast } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { addDays, fmtDate } from '../lib/data'
@@ -12,7 +12,10 @@ export function ProgrammesPage() {
   return (
     <div>
       <PageHeader title="Programmes" desc="A programme is one Ramadan season. It contains all of that season’s iftar events." actions={<Button to="/app/programmes/new"><Plus size={16} />New programme</Button>} />
-      <div className="grid md:grid-cols-2 gap-5">
+      {st.programmes.length === 0 ? (
+        <Card><EmptyState title="No programmes yet" desc="Create your first Ramadan programme to start scheduling iftar nights and sharing pledge links." action={<Button to="/app/programmes/new">Create first programme</Button>} /></Card>
+      ) : (
+        <div className="grid md:grid-cols-2 gap-5">
         {st.programmes.map((p) => {
           const evs = st.events.filter((e) => e.programmeId === p.id)
           return (
@@ -25,7 +28,8 @@ export function ProgrammesPage() {
             </Link>
           )
         })}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -36,7 +40,7 @@ export function ProgrammeDetail({ id }: { id: string }) {
   const [archive, setArchive] = useState(false)
   const [edit, setEdit] = useState(false)
   const [ef, setEf] = useState({ name: p?.name ?? '', start: p?.start ?? '', end: p?.end ?? '', notes: p?.notes ?? '' })
-  if (!p) return null
+  if (!p) return <Card><EmptyState title="Programme not found" desc="This programme may have been removed or moved." action={<Button to="/app/programmes">Back to programmes</Button>} /></Card>
   const openEdit = () => { setEf({ name: p.name, start: p.start, end: p.end, notes: p.notes }); setEdit(true) }
   const saveEdit = () => {
     if (!ef.name.trim()) return toast('Programme name is required', 'error')
@@ -46,29 +50,39 @@ export function ProgrammeDetail({ id }: { id: string }) {
   const evs = st.events.filter((e) => e.programmeId === id)
   const up = evs.filter((e) => e.status !== 'completed')
   const items = aggregateItems(st, up.map((e) => e.id))
-  const received = st.financials.filter((f) => f.status === 'received').reduce((a, f) => a + f.amount, 0)
+  const evIds = new Set(evs.map((e) => e.id))
+  const received = st.financials.filter((f) => f.status === 'received' && (f.eventId === 'all' || evIds.has(f.eventId))).reduce((a, f) => a + f.amount, 0)
+  const archived = p.status === 'completed'
   return (
     <div>
       <PageHeader back={{ to: '/app/programmes', label: 'Programmes' }} title={<span className="flex items-center gap-3 flex-wrap">{p.name}<StatusBadge status={p.status} /></span>} desc={p.notes}
-        actions={<><Button variant="secondary" onClick={openEdit}><Pencil size={15} />Edit</Button>{p.status !== 'completed' && <Button variant="secondary" onClick={() => setArchive(true)}><Archive size={15} />Archive</Button>}<Button to="/app/events/new"><Plus size={16} />Add event</Button></>} />
+        actions={!archived ? <><Button variant="secondary" onClick={openEdit}><Pencil size={15} />Edit</Button><Button variant="secondary" onClick={() => setArchive(true)}><Archive size={15} />Archive</Button><Button to="/app/events/new"><Plus size={16} />Add event</Button></> : undefined} />
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <Stat label="Events in programme" value={evs.length} sub={`${up.length} still to come`} />
         <Stat label="Public events" value={evs.filter((e) => e.status === 'published').length} sub={`${evs.filter((e) => e.status === 'draft').length} private drafts`} />
         <Stat label="Expected guests (upcoming)" value={up.reduce((a, e) => a + e.expected, 0).toLocaleString()} sub="Estimates, not RSVPs" />
-        <Stat label="Money received" value={naira(received)} sub="Cash and transfers" />
+        <Stat label="Money received" value={formatMoney(received, st.org.currency, st.org.locale)} sub="Cash and transfers" />
       </div>
       <div className="grid lg:grid-cols-5 gap-6">
-        <div className="lg:col-span-3"><CalendarView events={evs} /></div>
+        <div className="lg:col-span-3"><CalendarView events={evs} initial={p.start ? p.start.slice(0, 7) : undefined} programmeStart={p.start} /></div>
         <Card className="lg:col-span-2 h-fit"><CardHeader title="Needs across upcoming events" /><div className="mb-4"><CoverageLegend /></div>
-          <ul className="space-y-3.5">{items.map((i) => (
-            <li key={i.item}><div className="flex justify-between text-sm mb-1"><b>{i.item}</b><span className={cn('tabular-nums', i.still > 0 ? 'text-clay-600 font-semibold' : 'text-pine-700 font-semibold')}>{i.still > 0 ? `${fmt(i.still)} ${i.unit} needed` : 'Covered'}</span></div><Coverage required={i.required} pledged={i.pledged} received={i.received} /></li>
-          ))}</ul>
+          {items.length === 0 ? (
+            <p className="text-sm text-muted">No requirements added to upcoming events yet.</p>
+          ) : (
+            <ul className="space-y-3.5">{items.map((i) => (
+              <li key={`${i.item}|${i.unit}`}><div className="flex justify-between text-sm mb-1"><b>{i.item}</b><span className={cn('tabular-nums', i.still > 0 ? 'text-clay-600 font-semibold' : 'text-pine-700 font-semibold')}>{i.still > 0 ? `${fmt(i.still)} ${i.unit} needed` : 'Covered'}</span></div><Coverage required={i.required} pledged={i.pledged} received={i.received} /></li>
+            ))}</ul>
+          )}
         </Card>
       </div>
       <h2 className="text-xl font-semibold mt-8 mb-3">Schedule</h2>
-      <Card pad={false}><ul className="divide-y divide-sand-200">{evs.map((e) => (
-        <li key={e.id}><Link to={`/app/events/${e.id}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-ivory-100 text-sm"><span><b>{e.name}</b> <span className="text-muted">· {fmtDate(e.date)} · {e.time}</span></span><StatusBadge status={e.status} /></Link></li>
-      ))}</ul></Card>
+      {evs.length === 0 ? (
+        <Card><EmptyState title="No events in this programme yet" desc="Add an event to start tracking food pledges and volunteer roles." action={!archived ? <Button to="/app/events/new">Add event</Button> : undefined} /></Card>
+      ) : (
+        <Card pad={false}><ul className="divide-y divide-sand-200">{evs.map((e) => (
+          <li key={e.id}><Link to={`/app/events/${e.id}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-ivory-100 text-sm"><span><b>{e.name}</b> <span className="text-muted">· {fmtDate(e.date)} · {e.time}</span></span><StatusBadge status={e.status} /></Link></li>
+        ))}</ul></Card>
+      )}
       <Modal open={edit} onClose={() => setEdit(false)} wide title="Edit programme" desc={p.season}
         footer={<><Button variant="secondary" onClick={() => setEdit(false)}>Cancel</Button><Button onClick={saveEdit}>Save changes</Button></>}>
         <Field label="Programme name" required><Input value={ef.name} onChange={(e) => setEf({ ...ef, name: e.target.value })} /></Field>
@@ -78,7 +92,11 @@ export function ProgrammeDetail({ id }: { id: string }) {
         </div>
         <Field label="Notes" hideOptional><Textarea value={ef.notes} placeholder="Internal summary for the committee" onChange={(e) => setEf({ ...ef, notes: e.target.value })} /></Field>
       </Modal>
-      <ConfirmDialog open={archive} onClose={() => setArchive(false)} title="Archive this programme?" confirmLabel="Archive programme" onConfirm={() => { st.updateProgramme(p.id, { status: 'completed' }); toast('Programme archived') }}>
+      <ConfirmDialog open={archive} onClose={() => setArchive(false)} title="Archive this programme?" confirmLabel="Archive programme" onConfirm={() => {
+        st.updateProgramme(p.id, { status: 'completed' })
+        evs.filter((e) => e.status === 'published').forEach((e) => st.updateEvent(e.id, { status: 'completed' }))
+        toast('Programme archived and public event pages switched off')
+      }}>
         <p>Archived programmes become read-only and their public event pages are switched off. Records are kept.</p></ConfirmDialog>
     </div>
   )

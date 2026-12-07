@@ -1,0 +1,67 @@
+import { parseBody } from '../../../_auth.mjs'
+import { sendVolunteerNotificationEmail } from '../../../../server/email.mjs'
+import { getSupabaseAdmin } from '../../../../server/supabaseAdmin.mjs'
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' })
+  }
+
+  try {
+    const sb = getSupabaseAdmin()
+    if (!sb) return res.status(503).json({ error: 'Service not configured' })
+
+    const eventId = Array.isArray(req.query?.id) ? req.query.id[0] : String(req.query?.id || '')
+    const b = await parseBody(req)
+    const name = String(b.name || '').trim()
+    const phone = String(b.phone || '').trim()
+    const email = String(b.email || '').trim()
+    const roleIds = Array.isArray(b.roleIds) ? b.roleIds : []
+
+    if (!name || !phone || !roleIds.length) {
+      return res.status(400).json({ error: 'Name, phone and at least one shift are required' })
+    }
+
+    const { data: evRow } = await sb.from('iftar_events').select('*').eq('id', eventId).maybeSingle()
+    if (!evRow || evRow.status !== 'published') {
+      return res.status(404).json({ error: 'Open event not found' })
+    }
+
+    const { data: org } = await sb.from('organisations').select('name, email, city').eq('id', evRow.organisation_id).maybeSingle()
+    const { data: roles } = await sb.from('volunteer_roles').select('id, name').in('id', roleIds).eq('event_id', eventId)
+    const validRoles = roles || []
+    if (!validRoles.length) {
+      return res.status(400).json({ error: 'Select valid volunteer roles for this event' })
+    }
+
+    const rows = validRoles.map((r) => ({
+      organisation_id: evRow.organisation_id,
+      role_id: r.id,
+      event_id: eventId,
+      volunteer_name: name,
+      volunteer_phone: phone,
+      volunteer_email: email,
+      area: org?.city || 'Lagos',
+      availability: Array.isArray(b.availability) ? b.availability : ['Any evening'],
+      status: 'submitted',
+    }))
+
+    const { error: insErr } = await sb.from('volunteer_signups').insert(rows)
+    if (insErr) return res.status(500).json({ error: insErr.message })
+
+    await sendVolunteerNotificationEmail({
+      orgEmail: org?.email,
+      orgName: org?.name,
+      volunteerName: name,
+      volunteerPhone: phone,
+      volunteerEmail: email,
+      roleNames: validRoles.map((r) => r.name),
+    })
+
+    return res.status(201).json({ ok: true })
+  } catch (err) {
+    if (err?.message === 'Payload too large') return res.status(413).json({ error: 'Payload too large' })
+    console.error('[vercel public volunteer error]', err)
+    return res.status(500).json({ error: 'Internal server error' })
+  }
+}

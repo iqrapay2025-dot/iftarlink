@@ -33,7 +33,15 @@ export function Reveal({ children, dir = 'up', delay = 0, className }: { childre
 
 export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 export const fmt = (n: number) => n.toLocaleString('en-NG', { maximumFractionDigits: 1 })
-export const naira = (n: number) => '₦' + n.toLocaleString('en-NG')
+export const formatMoney = (n: number, currency = 'NGN', locale = 'en-NG') => {
+  try {
+    return new Intl.NumberFormat(locale || 'en-NG', { style: 'currency', currency: currency || 'NGN', maximumFractionDigits: 0 }).format(n)
+  } catch {
+    const sym = currency === 'GBP' ? '£' : currency === 'GHS' ? 'GHS ' : '₦'
+    return `${sym}${n.toLocaleString('en-NG')}`
+  }
+}
+export const naira = (n: number) => formatMoney(n)
 
 /* ---------- Logo ---------- */
 export function LogoMark({ size = 32, dark = false }: { size?: number; dark?: boolean }) {
@@ -109,8 +117,8 @@ export function InitialLoader() {
   const [fading, setFading] = useState(false)
   const [done, setDone] = useState(false)
   useEffect(() => {
-    const t1 = window.setTimeout(() => setFading(true), 550)
-    const t2 = window.setTimeout(() => setDone(true), 850)
+    const t1 = window.setTimeout(() => setFading(true), 150)
+    const t2 = window.setTimeout(() => setDone(true), 320)
     return () => {
       window.clearTimeout(t1)
       window.clearTimeout(t2)
@@ -139,7 +147,12 @@ const variants = {
 const sizes = { sm: 'min-h-9 py-1.5 px-3.5 text-[13px]', md: 'min-h-10 py-2 px-4 text-sm', lg: 'min-h-12 py-2.5 px-5 sm:px-6 text-sm sm:text-base' }
 export function Button({ variant = 'primary', size = 'md', to, loading, className, children, ...p }: BtnProps) {
   const cls = cn(btnBase, variants[variant], sizes[size], className)
-  if (to) return <Link to={to} className={cls}>{children}</Link>
+  if (to) {
+    if (p.disabled || loading) {
+      return <span aria-disabled="true" className={cn(cls, 'opacity-50 pointer-events-none')}>{children}</span>
+    }
+    return <Link to={to} onClick={p.onClick as never} className={cls}>{children}</Link>
+  }
   return (
     <button className={cls} {...p} disabled={p.disabled || loading}>
       {loading && <span className="size-4 rounded-full border-2 border-current border-t-transparent animate-spin" />}
@@ -669,7 +682,7 @@ export function Modal({ open, onClose, title, desc, children, footer, wide, side
     const k = (e: KeyboardEvent) => e.key === 'Escape' && requestClose()
     document.addEventListener('keydown', k)
     return () => document.removeEventListener('keydown', k)
-  })
+  }, [open, leaving])
   if (!mounted) return null
   return createPortal(
     <div className={cn('fixed inset-0 z-70 flex', side ? 'justify-end' : 'items-end sm:items-center justify-center sm:p-4')}>

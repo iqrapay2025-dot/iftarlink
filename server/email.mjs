@@ -69,13 +69,25 @@ function detailTable(rows) {
     </table>`
 }
 
+function safeHttpLink(href) {
+  const raw = String(href || '').trim()
+  if (!raw) return ''
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : ''
+  } catch {
+    return ''
+  }
+}
+
 function ctaButton(label, href) {
-  if (!href) return ''
+  const safe = safeHttpLink(href)
+  if (!safe) return ''
   return `
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 18px;">
       <tr>
         <td align="center" style="border-radius:999px;background-color:#17714a;">
-          <a href="${esc(href)}" target="_blank" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:999px;letter-spacing:0.01em;">${esc(label)}</a>
+          <a href="${esc(safe)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:999px;letter-spacing:0.01em;">${esc(label)}</a>
         </td>
       </tr>
     </table>`
@@ -281,8 +293,9 @@ export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount
   if (!isValidEmail(target)) return { sent: false, reason: 'no_org_email' }
 
   const org = orgName || 'Organiser'
-  const curr = currency || '₦'
-  const formatted = `${curr}${Number(amount || 0).toLocaleString()}`
+  const rawCurr = String(currency || 'NGN').trim().toUpperCase()
+  const sym = rawCurr === 'NGN' || rawCurr === '₦' ? '₦' : rawCurr === 'GBP' || rawCurr === '£' ? '£' : rawCurr === 'GHS' ? 'GHS ' : `${rawCurr} `
+  const formatted = `${sym}${Number(amount || 0).toLocaleString()}`
   const statusLabel = status === 'received' ? 'Received' : 'Expected / Pending'
   const methodLabel = method === 'bank' ? 'Bank transfer' : method === 'cash' ? 'Cash' : method || 'Transfer'
 
@@ -511,5 +524,29 @@ export async function sendLeadershipEndorsementEmail({ toEmail, toName, orgName,
       `,
     }),
     text: `Assalamu alaikum ${officer},\n\nA verification request for ${org} was submitted on IftarLink listing you as an officer.\n- Lead contact: ${imamName || 'N/A'}\n- Lead phone: ${imamPhone || 'N/A'}\n- Registration ref: ${regRef || 'N/A'}\n- Account: ${bankSummary || 'N/A'}\n\nIf you did not authorise this, reply immediately.`,
+  })
+}
+
+export async function sendContactFormEmail({ name, org, email, message }) {
+  const target = process.env.SUPPORT_EMAIL || process.env.BREVO_SENDER_EMAIL
+  if (!isValidEmail(target)) return { sent: false, reason: 'no_support_email' }
+  return sendBrevoEmail({
+    to: [{ email: target, name: 'IftarLink Support' }],
+    subject: `IftarLink inquiry from ${name}${org ? ` (${org})` : ''}`,
+    html: emailLayout({
+      badge: 'Contact Form',
+      title: 'New Pilot / Support Inquiry',
+      preheader: `${name} sent a message via the IftarLink contact page.`,
+      footerNote: `Reply directly to ${email}.`,
+      bodyHtml: `
+        ${detailTable([
+          ['Name', name],
+          ['Organisation', org || 'Not specified'],
+          ['Reply email', email],
+        ])}
+        <div style="margin-top:14px;padding:14px;background-color:#f5f8ea;border:1px solid #d8dfc2;border-radius:10px;white-space:pre-wrap;font-size:14px;color:#0d1f19;">${esc(message)}</div>
+      `,
+    }),
+    text: `New IftarLink Contact Inquiry\n- Name: ${name}\n- Organisation: ${org || 'N/A'}\n- Email: ${email}\n\nMessage:\n${message}`,
   })
 }

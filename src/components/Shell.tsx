@@ -12,7 +12,7 @@ export const NAV: NavItem[] = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, exact: true },
   { to: '/app/programmes', label: 'Programmes', icon: CalendarRange },
   { to: '/app/events', label: 'Events', icon: CalendarDays },
-  { to: '/app/contributions', label: 'Contributions', short: 'Pledges', icon: HandCoins },
+  { to: '/app/contributions', label: 'Contributions', short: 'Contributions', icon: HandCoins },
   { to: '/app/sponsorships', label: 'Sponsorships', icon: Repeat },
   { to: '/app/volunteers', label: 'Volunteers', icon: Users },
   { to: '/app/logistics', label: 'Logistics', icon: Truck },
@@ -43,8 +43,8 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
   })()
   const eventMatch = match('/app/events/:id', path)
   const matchedPublished = eventMatch?.id && eventMatch.id !== 'new' ? events.find((e) => e.id === eventMatch.id && e.status !== 'draft') : undefined
-  const previewEventId = matchedPublished?.id ?? events.find((e) => e.status === 'published')?.id ?? 'e13'
-  const previewTo = `/e/${previewEventId}?preview=1`
+  const previewEventId = matchedPublished?.id ?? events.find((e) => e.status === 'published')?.id ?? ''
+  const previewTo = previewEventId ? `/e/${previewEventId}?preview=1` : '/app/events'
   const current = NAV.find((n) => active(path, n))
   const NavList = ({ onPick }: { onPick?: () => void }) => (
     <nav aria-label="Workspace" className="space-y-0.5">
@@ -108,7 +108,11 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
         <div className="fixed inset-0 z-20" onClick={() => setNotif(false)} />
         <div className={cn('absolute right-0 mt-2 z-30 bg-white text-ink border border-sand-200 rounded-md shadow-pop anim-pop origin-top-right', mobile ? 'w-[min(calc(100vw-2rem),20rem)]' : 'w-80')}>
           <p className="px-4 py-3 font-bold border-b border-sand-200">Recent activity</p>
-          <ul className="max-h-80 overflow-y-auto no-scrollbar divide-y divide-sand-200">{activity.slice(0, 5).map((a) => <li key={a.id} className="px-4 py-2.5 text-sm hover:bg-ivory-50"><p className="leading-snug">{a.text}</p><p className="text-xs text-muted mt-0.5">{a.time}</p></li>)}</ul>
+          {activity.length === 0 ? (
+            <p className="px-4 py-5 text-sm text-muted text-center">No recent activity yet.</p>
+          ) : (
+            <ul className="max-h-80 overflow-y-auto no-scrollbar divide-y divide-sand-200">{activity.slice(0, 5).map((a) => <li key={a.id} className="px-4 py-2.5 text-sm hover:bg-ivory-50"><p className="leading-snug">{a.text}</p><p className="text-xs text-muted mt-0.5">{a.time}</p></li>)}</ul>
+          )}
         </div></>)}
     </div>
   )

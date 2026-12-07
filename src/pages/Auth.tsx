@@ -4,7 +4,8 @@ import { Alert, Button, Checkbox, Field, Input, Logo, Modal, Select, Textarea, c
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { apiFetch, readLogoFile, syncApi } from '../lib/api'
-import { isSupabaseEnabled, sbResetPassword, sbSignIn, sbSignUp } from '../lib/supabase'
+import { addDays } from '../lib/data'
+import { isSupabaseEnabled, sbResetPassword, sbSignIn, sbSignUp, sbUpdatePassword } from '../lib/supabase'
 
 function AuthLayout({ title, desc, children, foot }: { title: string; desc: string; children: ReactNode; foot: ReactNode }) {
   return (
@@ -36,6 +37,7 @@ export function SignIn() {
   const { setCurrentUser } = useStore()
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
+  const [keepSignedIn, setKeepSignedIn] = useState(true)
   const [err, setErr] = useState<{ email?: string; pw?: string; form?: string }>({})
   const [busy, setBusy] = useState(false)
   const [forgot, setForgot] = useState({ open: false, email: '', err: '', sent: false })
@@ -68,7 +70,7 @@ export function SignIn() {
     if (Object.keys(n).length) return
     setBusy(true)
     try {
-      if (isSupabaseEnabled && pw !== 'wrong-password') {
+      if (isSupabaseEnabled) {
         const { data: sbData, error: sbErr } = await sbSignIn(email, pw)
         if (!sbErr) {
           const fullName = (sbData?.user?.user_metadata?.full_name as string | undefined) || email.split('@')[0]
@@ -77,11 +79,18 @@ export function SignIn() {
           navigate('/app')
           return
         }
-        // Try local SQLite fallback if user isn't registered in Supabase yet
-        if (!sbErr.message.toLowerCase().includes('invalid login')) {
-          setErr({ form: sbErr.message })
-          return
+        if (import.meta.env.DEV && sbErr.message.toLowerCase().includes('invalid login')) {
+          try {
+            const res = await apiFetch<{ user?: { name?: string; email?: string } }>('/api/auth/signin', { method: 'POST', body: JSON.stringify({ email, password: pw }) })
+            setCurrentUser({ name: res?.user?.name || email.split('@')[0], email: email.trim() })
+            navigate('/app')
+            return
+          } catch {
+            // Fall through to show Supabase auth error
+          }
         }
+        setErr({ form: sbErr.message })
+        return
       }
       const res = await apiFetch<{ user?: { name?: string; email?: string } }>('/api/auth/signin', { method: 'POST', body: JSON.stringify({ email, password: pw }) })
       setCurrentUser({ name: res?.user?.name || email.split('@')[0], email: email.trim() })
@@ -99,7 +108,7 @@ export function SignIn() {
         {err.form && <Alert tone="error" title="Sign-in failed">{err.form}</Alert>}
         <Field label="Email address" required error={err.email}><Input type="email" autoComplete="email" value={email} invalid={!!err.email} onChange={(e) => setEmail(e.target.value)} placeholder="name@mosque.org" /></Field>
         <Field label="Password" required error={err.pw}><Input type="password" autoComplete="current-password" value={pw} invalid={!!err.pw} onChange={(e) => setPw(e.target.value)} /></Field>
-        <div className="flex justify-between items-center"><Checkbox checked onChange={() => {}} label="Keep me signed in" /><button type="button" onClick={() => setForgot({ open: true, email, err: '', sent: false })} className="text-sm font-medium text-pine-700 hover:underline">Forgot password?</button></div>
+        <div className="flex justify-between items-center"><Checkbox checked={keepSignedIn} onChange={setKeepSignedIn} label="Keep me signed in" /><button type="button" onClick={() => setForgot({ open: true, email, err: '', sent: false })} className="text-sm font-medium text-pine-700 hover:underline">Forgot password?</button></div>
         <Button type="submit" size="lg" className="w-full" loading={busy}>Sign in</Button>
       </form>
       <Modal
@@ -163,7 +172,10 @@ export function SignUp() {
       if (isSupabaseEnabled) {
         const { data, error: sbErr } = await sbSignUp(f.name, f.email, f.pw)
         if (sbErr) {
-          setErr({ form: sbErr.message })
+          const msg = sbErr.message.toLowerCase().includes('confirmation email')
+            ? `${sbErr.message}. Check that your Brevo SMTP key is saved in Supabase Dashboard → Authentication → SMTP Settings.`
+            : sbErr.message
+          setErr({ form: msg })
           return
         }
         setCurrentUser({ name: f.name.trim(), email: f.email.trim() })
@@ -235,7 +247,7 @@ export function SignUp() {
               </>
             }
           />
-          {err.agree && <p className="text-[13px] text-clay-600 mt-1.5">{err.agree}</p>}
+          {err.agree && <p className="text-[13px] text-clay-600 mt-1.5" role="alert">{err.agree}</p>}
         </div>
         <Button type="submit" size="lg" className="w-full" loading={busy}>Continue</Button>
       </form>
@@ -243,11 +255,50 @@ export function SignUp() {
   )
 }
 
+export function ResetPassword() {
+  const [pw, setPw] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (pw.length < 8) return setErr('Use at least 8 characters for your new password')
+    if (pw !== confirm) return setErr('Passwords do not match')
+    setErr('')
+    setBusy(true)
+    try {
+      const { error } = await sbUpdatePassword(pw)
+      if (error) return setErr(error.message)
+      setDone(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <AuthLayout title="Set a new password" desc="Choose a strong password for your IftarLink account." foot={<Link to="/signin" className="font-semibold text-pine-700 hover:underline">Back to sign in</Link>}>
+      {done ? (
+        <div className="space-y-4">
+          <Alert tone="success" title="Password updated">Your password has been changed. You can now open your workspace.</Alert>
+          <Button to="/app" size="lg" className="w-full">Open workspace</Button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-4" noValidate>
+          {err && <Alert tone="error" title="Could not update password">{err}</Alert>}
+          <Field label="New password" required hint="At least 8 characters."><Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" /></Field>
+          <Field label="Confirm new password" required><Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" /></Field>
+          <Button type="submit" size="lg" className="w-full" loading={busy}>Save new password</Button>
+        </form>
+      )}
+    </AuthLayout>
+  )
+}
+
 /* ---------------- Onboarding ---------------- */
 export function Onboarding() {
-  const { addMember, addProgramme, programmes, roles, updateOrg } = useStore()
+  const { addEvent, addMember, addProgramme, currentUser, programmes, roles, updateOrg } = useStore()
   const [step, setStep] = useState(0)
-  const [org, setOrg] = useState({ name: '', city: '', country: 'Nigeria', address: '', phone: '', email: '', timezone: 'Africa/Lagos', currency: 'NGN', logoUrl: '' })
+  const [org, setOrg] = useState({ name: '', city: '', country: 'Nigeria', address: '', phone: '', email: currentUser?.email || '', timezone: 'Africa/Lagos', currency: 'NGN', logoUrl: '' })
   const [err, setErr] = useState<Record<string, string>>({})
   const [invites, setInvites] = useState([{ email: '', roleId: 'lead' }, { email: '', roleId: 'amir' }])
   const [prog, setProg] = useState({ name: 'Ramadan 1448 AH', start: '2027-02-18', end: '2027-03-19', pattern: 'alternate' })
@@ -261,10 +312,22 @@ export function Onboarding() {
     setErr(n)
     if (!Object.keys(n).length) setStep(1)
   }
-  const finish = () => {
-    if (org.name.trim()) {
+  const skipSetup = () => {
+    if (!org.name.trim()) {
       updateOrg({
-        name: org.name.trim(),
+        name: currentUser?.name ? `${currentUser.name}'s Organisation` : 'My Organisation',
+        city: 'Lagos',
+        country: org.country,
+        email: currentUser?.email || org.email || '',
+      })
+    }
+    navigate('/app')
+  }
+  const finish = () => {
+    const orgName = org.name.trim()
+    if (orgName) {
+      updateOrg({
+        name: orgName,
         city: org.city.trim() || 'Lagos',
         country: org.country,
         address: org.address.trim(),
@@ -277,7 +340,7 @@ export function Onboarding() {
     }
     const pname = prog.name.trim()
     if (pname && !programmes.some((p) => p.name.toLowerCase() === pname.toLowerCase())) {
-      addProgramme({
+      const pid = addProgramme({
         name: pname,
         season: prog.start.slice(0, 4) || '1448 AH',
         start: prog.start,
@@ -285,13 +348,35 @@ export function Onboarding() {
         status: 'active',
         notes: 'Created during workspace onboarding.',
       })
+      if (prog.pattern === 'daily' || prog.pattern === 'alternate') {
+        const stepDays = prog.pattern === 'daily' ? 1 : 2
+        const contactStr = [currentUser?.name || orgName, org.phone.trim()].filter(Boolean).join(' · ')
+        for (let day = 1; day <= 30; day += stepDays) {
+          const d = addDays(prog.start, day - 1)
+          if (d > prog.end) break
+          addEvent({
+            programmeId: pid,
+            name: `Iftar · Day ${day}`,
+            day,
+            date: d,
+            time: '7:05 PM',
+            venue: 'Main courtyard',
+            expected: 200,
+            status: 'draft',
+            deadline: '',
+            contact: contactStr,
+            notes: '',
+            pattern: prog.pattern as 'daily' | 'alternate',
+          })
+        }
+      }
     }
     invites.filter((i) => /^\S+@\S+\.\S+$/.test(i.email)).forEach((i) => addMember({ name: '', email: i.email, roleId: i.roleId, status: 'invited', modules: [] }))
     navigate('/app')
   }
   return (
     <div className="min-h-screen bg-ivory-100">
-      <header className="border-b border-sand-200 bg-ivory-50"><div className="max-w-2xl mx-auto px-5 h-16 flex items-center justify-between"><Logo /><button onClick={() => navigate('/app')} className="text-sm font-medium text-muted hover:text-ink">Skip setup</button></div></header>
+      <header className="border-b border-sand-200 bg-ivory-50"><div className="max-w-2xl mx-auto px-5 h-16 flex items-center justify-between"><Logo /><button type="button" onClick={skipSetup} className="text-sm font-medium text-muted hover:text-ink">Skip setup</button></div></header>
       <div className="max-w-2xl mx-auto px-5 py-10">
         <ol className="flex items-center gap-2 mb-8" aria-label="Progress">
           {steps.map((s, i) => (
@@ -374,10 +459,10 @@ export function Onboarding() {
             <div className="space-y-5">
               <div><h1 className="text-2xl font-semibold text-pine-950">Invite your committee</h1><p className="text-muted mt-1">Invite people now or later. Roles are fully configurable in settings; you can also invite an Amir for oversight only.</p></div>
               {invites.map((inv, i) => (
-                <div key={i} className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_200px_auto] gap-2 items-end">
-                  <Field label={i === 0 ? 'Email address' : ' '} required><Input type="email" value={inv.email} placeholder="committee@example.com" onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} /></Field>
-                  <Field label={i === 0 ? 'Role' : ' '} required className="col-span-2 sm:col-span-1 order-3 sm:order-0"><Select value={inv.roleId} onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, roleId: e.target.value } : x)))}>{roles.filter((r) => r.id !== 'owner').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
-                  <Button variant="ghost" aria-label="Remove invite" onClick={() => setInvites(invites.filter((_, j) => j !== i))} className="px-2.5! h-11"><Trash2 size={17} /></Button>
+                <div key={i} className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_240px_auto] gap-2 items-end">
+                  <Field label="Email address" hideOptional><Input type="email" value={inv.email} placeholder="committee@example.com" onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} /></Field>
+                  <Field label="Role" hideOptional className="col-span-2 sm:col-span-1 order-3 sm:order-0"><Select value={inv.roleId} onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, roleId: e.target.value } : x)))}>{roles.filter((r) => r.id !== 'owner').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
+                  <Button type="button" variant="ghost" aria-label="Remove invite" onClick={() => setInvites(invites.filter((_, j) => j !== i))} className="px-2.5! h-11"><Trash2 size={17} /></Button>
                 </div>
               ))}
               <Button variant="secondary" size="sm" onClick={() => setInvites([...invites, { email: '', roleId: 'member' }])}><Plus size={15} />Add another person</Button>

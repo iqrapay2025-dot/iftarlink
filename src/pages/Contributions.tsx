@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Banknote, CalendarDays, Copy, Landmark, Lock, MoreHorizontal, Phone, Plus, PackageCheck } from 'lucide-react'
-import { Alert, Badge, Button, Card, Checkbox, ConfirmDialog, Coverage, CoverageLegend, EmptyState, Field, Input, Menu, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, Stat, StatusBadge, Table, Tabs, Textarea, WhatsAppIcon, cn, fmt, naira, useLoading, useToast } from '../components/ui'
+import { Alert, Badge, Button, Card, Checkbox, ConfirmDialog, Coverage, CoverageLegend, EmptyState, Field, Input, Menu, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, Stat, StatusBadge, Table, Tabs, Textarea, WhatsAppIcon, cn, fmt, formatMoney, useLoading, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
-import { fmtDate, TODAY, type Contribution, type Requirement } from '../lib/data'
+import { fmtDate, todayIso, type Contribution, type Requirement } from '../lib/data'
 
 export const UNITS = ['packs', 'bags', 'bottles', 'litres', 'trays', 'portions', 'kilograms', 'cartons']
 const ITEM_PRESETS = ['Dates', 'Bottled water', 'Rice', 'Beans', 'Cooking oil', 'Chicken', 'Takeaway packs', 'Zobo drink']
@@ -108,7 +108,9 @@ export function PledgeModal({ req, onClose }: { req: Requirement; onClose: () =>
 /* ---------- Receipt ---------- */
 export function ReceiptModal({ c, onClose }: { c: Contribution; onClose: () => void }) {
   const st = useStore(); const toast = useToast()
-  const r = st.requirements.find((x) => x.id === c.reqId)!
+  const r = st.requirements.find((x) => x.id === c.reqId)
+  const unit = r?.unit ?? 'units'
+  const itemTitle = r?.item ?? 'Contribution'
   const owed = Math.max(c.qty - c.received, 0)
   const [q, setQ] = useState(String(owed))
   const [note, setNote] = useState('')
@@ -118,21 +120,21 @@ export function ReceiptModal({ c, onClose }: { c: Contribution; onClose: () => v
     if (!(n > 0)) return setErr('Enter the quantity that actually arrived')
     st.recordReceipt(c.id, n)
     if (note.trim()) st.updateContribution(c.id, { note: c.note ? `${c.note} · ${note.trim()}` : note.trim() })
-    toast(`Recorded ${fmt(n)} ${r.unit} as received`); onClose()
+    toast(`Recorded ${fmt(n)} ${unit} as received`); onClose()
   }
   return (
-    <Modal open onClose={onClose} title="Record items received" desc={`${r.item} · ${st.eventName(c.eventId)}`}
+    <Modal open onClose={onClose} title="Record items received" desc={`${itemTitle} · ${st.eventName(c.eventId)}`}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit}><PackageCheck size={16} />Record receipt</Button></>}>
       <div className="grid grid-cols-3 gap-2.5 text-center text-sm">
         {[['Pledged', c.qty], ['Received so far', c.received], ['Still to come', owed]].map(([l, v]) => <div key={l as string} className="rounded-md bg-ivory-50 border border-sand-200 p-3"><p className="text-xs text-muted">{l}</p><p className="font-display text-xl font-semibold mt-0.5">{fmt(v as number)}</p></div>)}
       </div>
       <div className="space-y-2">
-        <Field label={`Quantity received now (${r.unit})`} required error={err}>
+        <Field label={`Quantity received now (${unit})`} required error={err}>
           <Input type="number" min={1} inputMode="numeric" value={q} invalid={!!err} placeholder="e.g. 5" onChange={(e) => { setQ(e.target.value); setErr('') }} />
         </Field>
         {owed > 0 && Number(q) !== owed && (
           <Button type="button" size="sm" variant="ghost" onClick={() => { setQ(String(owed)); setErr('') }}>
-            Fill remaining ({fmt(owed)} {r.unit})
+            Fill remaining ({fmt(owed)} {unit})
           </Button>
         )}
       </div>
@@ -257,10 +259,12 @@ export function ContributionsTable({ eventId }: { eventId?: string }) {
         <p>The requirement will show this quantity as outstanding again. Anything already received stays recorded.</p>
       </ConfirmDialog>
       {openFresh && (() => {
-        const r = st.requirements.find((x) => x.id === openFresh.reqId)!
+        const r = st.requirements.find((x) => x.id === openFresh.reqId)
+        const itemLabel = r?.item ?? 'Item'
+        const unitLabel = r?.unit ?? 'units'
         const inactive = openFresh.status === 'withdrawn' || openFresh.status === 'cancelled'
         const digits = openFresh.phone.replace(/[^\d]/g, '')
-        const waText = `Assalamu alaikum ${openFresh.who}. Following up on your pledge of ${fmt(openFresh.qty)} ${r.unit} of ${r.item.toLowerCase()} for ${st.eventName(openFresh.eventId)}.`
+        const waText = `Assalamu alaikum ${openFresh.who}. Following up on your pledge of ${fmt(openFresh.qty)} ${unitLabel} of ${itemLabel.toLowerCase()} for ${st.eventName(openFresh.eventId)}.`
         return (
           <Modal open onClose={() => setOpen(null)} side title={openFresh.who} desc="Private contributor record. Visible to authorised organisers only."
             footer={
@@ -280,7 +284,7 @@ export function ContributionsTable({ eventId }: { eventId?: string }) {
             }>
             <div className="flex flex-wrap gap-2"><StatusBadge status={openFresh.status} />{!inactive && <StatusBadge status={receiptStatus(openFresh)} />}</div>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm rounded-md bg-ivory-50 border border-sand-200 p-4">
-              {[['Item', `${fmt(openFresh.qty)} ${r.unit} of ${r.item}`], ['Received', `${fmt(openFresh.received)} ${r.unit}`], ['Event', st.eventName(openFresh.eventId)], ['Created', fmtDate(openFresh.created)], ['Delivery', openFresh.delivery], ['Public acknowledgement', openFresh.anonymous ? 'Opted in' : 'No (private)']].map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="font-medium mt-0.5">{v}</dd></div>)}
+              {[['Item', `${fmt(openFresh.qty)} ${unitLabel} of ${itemLabel}`], ['Received', `${fmt(openFresh.received)} ${unitLabel}`], ['Event', st.eventName(openFresh.eventId)], ['Created', fmtDate(openFresh.created)], ['Delivery', openFresh.delivery], ['Public acknowledgement', openFresh.anonymous ? 'No (private)' : 'Opted in']].map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="font-medium mt-0.5">{v}</dd></div>)}
             </dl>
             {openFresh.note && <Alert tone="warn">{openFresh.note}</Alert>}
             {openFresh.phone && (
@@ -302,7 +306,7 @@ export function ContributionsTable({ eventId }: { eventId?: string }) {
 /* ---------- Financial ---------- */
 function FinancialModal({ onClose }: { onClose: () => void }) {
   const st = useStore(); const toast = useToast()
-  const [f, setF] = useState({ amount: '', method: 'bank' as 'bank' | 'cash', date: TODAY, status: 'received' as 'received' | 'expected', eventId: 'all', who: '', ref: '', note: '' })
+  const [f, setF] = useState({ amount: '', method: 'bank' as 'bank' | 'cash', date: todayIso(st.org.timezone), status: 'received' as 'received' | 'expected', eventId: 'all', who: '', ref: '', note: '' })
   const [err, setErr] = useState<Record<string, string>>({})
   const submit = () => {
     const n: Record<string, string> = {}
@@ -310,7 +314,7 @@ function FinancialModal({ onClose }: { onClose: () => void }) {
     if (!f.date) n.date = 'Choose the date'
     setErr(n)
     if (Object.keys(n).length) return
-    st.addFinancial({ ...f, amount: Number(f.amount) }); toast(f.status === 'received' ? 'Recorded as received' : 'Saved as expected, not counted as received'); onClose()
+    st.addFinancial({ ...f, who: f.who.trim() || 'Anonymous contributor', amount: Number(f.amount) }); toast(f.status === 'received' ? 'Recorded as received' : 'Saved as expected, not counted as received'); onClose()
   }
   return (
     <Modal open onClose={onClose} wide title="Record a financial contribution" desc="Record-keeping only. IftarLink does not collect or process money."
@@ -325,7 +329,7 @@ function FinancialModal({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Field label="Amount (₦)" required error={err.amount}><Input type="number" min={1} inputMode="numeric" value={f.amount} invalid={!!err.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="e.g. 100000" /></Field>
+        <Field label={`Amount (${st.org.currency || 'NGN'})`} required error={err.amount}><Input type="number" min={1} inputMode="numeric" value={f.amount} invalid={!!err.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="e.g. 100000" /></Field>
         <Field label="Date" required error={err.date}><Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -348,32 +352,36 @@ export function FinancialPanel() {
   return (
     <div>
       <div className="grid sm:grid-cols-3 gap-4 mb-5">
-        <Stat label="Received (confirmed)" value={naira(sum(rec))} sub={`${rec.length} records`} />
-        <Stat label="Bank transfers received" value={naira(sum(rec.filter((f) => f.method === 'bank')))} sub="Counted after confirmation" />
-        <Stat label="Cash received" value={naira(sum(rec.filter((f) => f.method === 'cash')))} sub={`Expected, not counted: ${naira(sum(st.financials.filter((f) => f.status === 'expected')))}`} />
+        <Stat label="Received (confirmed)" value={formatMoney(sum(rec), st.org.currency, st.org.locale)} sub={`${rec.length} records`} />
+        <Stat label="Bank transfers received" value={formatMoney(sum(rec.filter((f) => f.method === 'bank')), st.org.currency, st.org.locale)} sub="Counted after confirmation" />
+        <Stat label="Cash received" value={formatMoney(sum(rec.filter((f) => f.method === 'cash')), st.org.currency, st.org.locale)} sub={`Expected, not counted: ${formatMoney(sum(st.financials.filter((f) => f.status === 'expected')), st.org.currency, st.org.locale)}`} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <Alert tone="info">Financial records are private to authorised members. Expected money is never added to “received”.</Alert>
         <Button onClick={() => setAdd(true)}><Plus size={16} />Record contribution</Button>
       </div>
-      <Card pad={false}>
-        <Table head={['Date', 'Contributor (private)', 'Method', 'Related to', 'Amount', 'Status', '']}>
-          {st.financials.map((f) => (
-            <tr key={f.id}>
-              <td className="whitespace-nowrap">{fmtDate(f.date)}</td>
-              <td><span className="font-semibold">{f.who || 'Anonymous'}</span>{f.ref && <span className="block text-xs text-muted">{f.ref}</span>}</td>
-              <td><span className="inline-flex items-center gap-1.5 whitespace-nowrap">{f.method === 'bank' ? <Landmark size={15} /> : <Banknote size={15} />}{f.method === 'bank' ? 'Bank transfer' : 'Cash'}</span></td>
-              <td className="text-muted whitespace-nowrap">{st.eventName(f.eventId === 'all' ? '' : f.eventId)}</td>
-              <td className={cn('tabular-nums font-semibold whitespace-nowrap', f.status === 'adjusted' ? 'text-muted line-through' : f.status === 'expected' && 'text-muted')}>{naira(f.amount)}</td>
-              <td><StatusBadge status={f.status} /></td>
-              <td className="text-right"><Menu items={[...(f.status === 'expected' ? [{ label: 'Confirm money received', onClick: () => setConfirm(f.id) }] : []), ...(f.status === 'received' ? [{ label: 'Adjust or reverse', danger: true, onClick: () => setAdj(f.id) }] : []), { label: 'View note', onClick: () => toast(f.note || 'No note on this record') }]}
-                trigger={<span aria-label="Actions" className="p-1.5 rounded-md hover:bg-ivory-200 block"><MoreHorizontal size={18} /></span>} /></td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
+      {st.financials.length === 0 ? (
+        <Card><EmptyState title="No financial records yet" desc="Record bank transfers or cash donations received for your programme." action={<Button onClick={() => setAdd(true)}>Record contribution</Button>} /></Card>
+      ) : (
+        <Card pad={false}>
+          <Table head={['Date', 'Contributor (private)', 'Method', 'Related to', 'Amount', 'Status', '']}>
+            {st.financials.map((f) => (
+              <tr key={f.id}>
+                <td className="whitespace-nowrap">{fmtDate(f.date)}</td>
+                <td><span className="font-semibold">{f.who || 'Anonymous'}</span>{f.ref && <span className="block text-xs text-muted">{f.ref}</span>}</td>
+                <td><span className="inline-flex items-center gap-1.5 whitespace-nowrap">{f.method === 'bank' ? <Landmark size={15} /> : <Banknote size={15} />}{f.method === 'bank' ? 'Bank transfer' : 'Cash'}</span></td>
+                <td className="text-muted whitespace-nowrap">{st.eventName(f.eventId === 'all' ? '' : f.eventId)}</td>
+                <td className={cn('tabular-nums font-semibold whitespace-nowrap', f.status === 'adjusted' ? 'text-muted line-through' : f.status === 'expected' && 'text-muted')}>{formatMoney(f.amount, st.org.currency, st.org.locale)}</td>
+                <td><StatusBadge status={f.status} /></td>
+                <td className="text-right"><Menu items={[...(f.status === 'expected' ? [{ label: 'Confirm money received', onClick: () => setConfirm(f.id) }] : []), ...(f.status === 'received' ? [{ label: 'Adjust or reverse', danger: true, onClick: () => setAdj(f.id) }] : []), { label: 'View note', onClick: () => toast(f.note || 'No note on this record') }]}
+                  trigger={<span aria-label="Actions" className="p-1.5 rounded-md hover:bg-ivory-200 block"><MoreHorizontal size={18} /></span>} /></td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
       {add && <FinancialModal onClose={() => setAdd(false)} />}
-      <ConfirmDialog danger={false} open={!!confirm} onClose={() => setConfirm(null)} title="Confirm money received?" confirmLabel="Yes, it was received" onConfirm={() => { st.updateFinancial(confirm!, { status: 'received', date: TODAY }); toast('Marked as received') }}>
+      <ConfirmDialog danger={false} open={!!confirm} onClose={() => setConfirm(null)} title="Confirm money received?" confirmLabel="Yes, it was received" onConfirm={() => { st.updateFinancial(confirm!, { status: 'received', date: todayIso(st.org.timezone) }); toast('Marked as received') }}>
         <p>Only confirm if the money is in the organisation’s account or has been handed to the treasurer. It will then count towards the total received.</p></ConfirmDialog>
       <ConfirmDialog open={!!adj} onClose={() => setAdj(null)} title="Adjust or reverse this record?" confirmLabel="Mark as adjusted" onConfirm={() => { st.updateFinancial(adj!, { status: 'adjusted' }); toast('Record marked as adjusted') }}>
         <p>The amount will no longer count as received. The change is saved in the activity log. Use this for returned, duplicate or mistaken transfers.</p></ConfirmDialog>
@@ -422,9 +430,15 @@ export function ContributionsPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="gold">{Math.round(evSummary.covered * 100)}% pledged</Badge>
-                    <Badge tone="green">{Math.round(evSummary.received * 100)}% received</Badge>
-                    <Badge tone={evSummary.openItems > 0 ? 'red' : 'solid'}>{evSummary.openItems > 0 ? `${evSummary.openItems} items still needed` : 'All items covered'}</Badge>
+                    {evSummary.items.length === 0 ? (
+                      <Badge tone="neutral">No requirements yet</Badge>
+                    ) : (
+                      <>
+                        <Badge tone="gold">{Math.round(evSummary.covered * 100)}% pledged</Badge>
+                        <Badge tone="green">{Math.round(evSummary.received * 100)}% received</Badge>
+                        <Badge tone={evSummary.openItems > 0 ? 'red' : 'solid'}>{evSummary.openItems > 0 ? `${evSummary.openItems} items still needed` : 'All items covered'}</Badge>
+                      </>
+                    )}
                   </div>
                 </Card>
                 <RequirementsPanel eventId={eventId} />

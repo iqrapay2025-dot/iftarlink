@@ -40,7 +40,20 @@ const STOPWORDS = new Set([
   'donation',
   'donations',
   'project',
+  'mosque',
+  'masjid',
+  'islamic',
+  'centre',
+  'center',
+  'central',
+  'muslim',
+  'community',
+  'society',
+  'association',
   'nigeria',
+  'lagos',
+  'abuja',
+  'msa',
   'ltd',
   'limited',
   'plc',
@@ -62,8 +75,11 @@ export function checkAccountNameMatch(
 ): { status: 'missing' | 'match' | 'mismatch'; label: string } {
   const o = orgName.trim()
   const a = accountName.trim()
-  if (!o || !a) {
+  if (!a) {
     return { status: 'missing', label: 'Account name not provided yet' }
+  }
+  if (!o) {
+    return { status: 'missing', label: 'Add your organisation name to verify account name match' }
   }
 
   const normOrg = o.toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -74,9 +90,12 @@ export function checkAccountNameMatch(
 
   const orgTokens = tokenize(o)
   const accTokens = tokenize(a)
-  const overlap = orgTokens.filter((t) => accTokens.some((at) => at === t || (t.length >= 4 && at.includes(t)) || (at.length >= 4 && t.includes(at))))
+  const matchedTokens = orgTokens.filter((t) =>
+    accTokens.some((at) => at === t || (t.length >= 4 && at.includes(t)) || (at.length >= 4 && t.includes(at))),
+  )
 
-  if (overlap.length >= 1) {
+  const needed = orgTokens.length >= 2 ? Math.ceil(orgTokens.length / 2) : 1
+  if (orgTokens.length > 0 && matchedTokens.length >= needed) {
     return { status: 'match', label: 'Account name matches organisation' }
   }
 
@@ -84,4 +103,22 @@ export function checkAccountNameMatch(
     status: 'mismatch',
     label: 'Account name differs from organisation name (verify before transferring)',
   }
+}
+
+export function safeHttpUrl(raw?: string | null): string {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  try {
+    const parsed = new URL(s)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : ''
+  } catch {
+    return ''
+  }
+}
+
+export function safeImageSrc(raw?: string | null): string {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[a-z0-9+/=]+$/i.test(s)) return s
+  return safeHttpUrl(s)
 }

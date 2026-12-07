@@ -295,13 +295,30 @@ export function ContactPage() {
   const toast = useToast()
   const [f, setF] = useState({ name: '', email: '', org: '', topic: 'pilot', msg: '' })
   const [err, setErr] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false)
-  const submit = () => {
+  const submit = async () => {
     const n: Record<string, string> = {}
     if (f.name.trim().length < 2) n.name = 'Please enter your name'
     if (!/^\S+@\S+\.\S+$/.test(f.email)) n.email = 'Enter a valid email address'
     if (f.msg.trim().length < 10) n.msg = 'Tell us a little more (at least 10 characters)'
     setErr(n); if (Object.keys(n).length) return
-    setBusy(true); setTimeout(() => { setBusy(false); setSent(true); toast('Message sent') }, 800)
+    setBusy(true)
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: f.name.trim(), email: f.email.trim(), org: f.org.trim(), message: `[${f.topic}] ${f.msg.trim()}` }),
+      })
+      if (!res.ok) {
+        const json = await res.json().catch(() => null)
+        throw new Error(json?.error || 'Could not send message')
+      }
+      setSent(true)
+      toast('Message sent')
+    } catch (ex) {
+      toast(ex instanceof Error ? ex.message : 'Could not send message right now', 'error')
+    } finally {
+      setBusy(false)
+    }
   }
   return (
     <>

@@ -43,6 +43,13 @@ export async function getAuthenticatedOrgContext(): Promise<{ userId: string; em
   // Ensure profile row exists
   await supabase.from('profiles').upsert({ id: user.id, full_name: name, email }, { onConflict: 'id' })
 
+  // Claim any pending committee invite matching this signed-in user's email
+  try {
+    await supabase.rpc('accept_pending_invitations')
+  } catch {
+    // RPC optional until schema migration is applied
+  }
+
   const { data: member } = await supabase
     .from('organisation_members')
     .select('organisation_id')
@@ -603,6 +610,11 @@ export async function sbUpdateTask(orgId: string, id: string, patch: Partial<D.T
   const { error } = await supabase
     .from('logistics_tasks')
     .update({
+      ...(patch.eventId !== undefined && isUuid(patch.eventId) ? { event_id: patch.eventId } : {}),
+      ...(patch.items !== undefined ? { items_summary: patch.items } : {}),
+      ...(patch.from !== undefined ? { collection_point: patch.from } : {}),
+      ...(patch.to !== undefined ? { destination_point: patch.to } : {}),
+      ...(patch.due !== undefined ? { due_at: patch.due ? new Date(patch.due).toISOString() : null } : {}),
       ...(patch.assignee !== undefined ? { assignee_name: patch.assignee } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
       ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
@@ -612,14 +624,15 @@ export async function sbUpdateTask(orgId: string, id: string, patch: Partial<D.T
   logErr('updateTask', error)
 }
 
-export async function sbAddMember(orgId: string, id: string, m: Omit<D.Member, 'id'>) {
+export async function sbAddMember(orgId: string, id: string, m: Omit<D.Member, 'id'>, rolePermissions?: Record<string, string>) {
   if (!supabase || !isUuid(orgId) || !isUuid(id)) return
   const { error } = await supabase.from('organisation_members').insert({
     id,
     organisation_id: orgId,
     name: m.name,
-    email: m.email,
+    email: m.email.trim().toLowerCase(),
     role_key: m.roleId,
+    permissions: rolePermissions || {},
     modules: m.modules,
     status: m.status,
   })

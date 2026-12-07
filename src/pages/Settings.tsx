@@ -1,6 +1,6 @@
-import { useState, type ChangeEvent } from 'react'
-import { ArrowRight, BadgeCheck, Check, Circle, Copy, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
-import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, useToast } from '../components/ui'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { ArrowRight, BadgeCheck, Check, Circle, Copy, Download, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
+import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
 import { readLogoFile, syncApi } from '../lib/api'
 import { MODULES } from '../lib/data'
@@ -8,9 +8,28 @@ import { checkAccountNameMatch } from '../lib/trust'
 
 function Profile() {
   const st = useStore(); const toast = useToast()
+  const dirtyRef = useRef(false)
   const [f, setF] = useState({ name: st.org.name, address: st.org.address, phone: st.org.phone, email: st.org.email, country: st.org.country, timezone: st.org.timezone, currency: st.org.currency, locale: st.org.locale, logoUrl: st.org.logoUrl || '', flyerUrl: st.org.flyerUrl || '', about: '', showAddress: true, showPhone: true })
   const [bank, setBank] = useState({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
   const [err, setErr] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (dirtyRef.current) return
+    setF((prev) => ({
+      ...prev,
+      name: st.org.name,
+      address: st.org.address,
+      phone: st.org.phone,
+      email: st.org.email,
+      country: st.org.country,
+      timezone: st.org.timezone,
+      currency: st.org.currency,
+      locale: st.org.locale,
+      logoUrl: st.org.logoUrl || '',
+      flyerUrl: st.org.flyerUrl || '',
+    }))
+    setBank({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
+  }, [st.org])
+  const mark = () => { dirtyRef.current = true }
   const nameMatch = checkAccountNameMatch(f.name, bank.name)
   const save = () => {
     const n: Record<string, string> = {}
@@ -19,6 +38,7 @@ function Profile() {
     setErr(n); if (Object.keys(n).length) return toast('Please fix the highlighted fields', 'error')
     const numberChanged = bank.number.trim() && bank.number.trim() !== st.org.bank.number.trim()
     const resetVerify = st.org.verification === 'verified' && Boolean(numberChanged)
+    dirtyRef.current = false
     st.updateOrg({
       name: f.name, address: f.address, phone: f.phone, email: f.email, country: f.country, timezone: f.timezone, currency: f.currency, locale: f.locale, logoUrl: f.logoUrl, flyerUrl: f.flyerUrl,
       bank: { bank: bank.bank.trim(), name: bank.name.trim(), number: bank.number.trim() },
@@ -66,27 +86,27 @@ function Profile() {
                 )}
               </div>
             </div>
-            <Field label="Organisation name" required error={err.name}><Input value={f.name} invalid={!!err.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-            <Field label="About" hint="Two or three sentences for first-time visitors."><Textarea value={f.about} onChange={(e) => setF({ ...f, about: e.target.value })} /></Field>
-            <Field label="Address" required><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
+            <Field label="Organisation name" required error={err.name}><Input value={f.name} invalid={!!err.name} onChange={(e) => { mark(); setF({ ...f, name: e.target.value }) }} /></Field>
+            <Field label="About" hint="Two or three sentences for first-time visitors."><Textarea value={f.about} onChange={(e) => { mark(); setF({ ...f, about: e.target.value }) }} /></Field>
+            <Field label="Address" hint="Shown on public pages if enabled."><Input value={f.address} onChange={(e) => { mark(); setF({ ...f, address: e.target.value }) }} /></Field>
           </div></Card>
         <Card><CardHeader title="Official contact details" desc="Contributors are told to verify any payment details with these official contacts." />
           <div className="grid sm:grid-cols-2 gap-4">
-            <Field label="Phone / WhatsApp" required><Input type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
-            <Field label="Email" required error={err.email}><Input type="email" value={f.email} invalid={!!err.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-            <Field label="Country" required><Select value={f.country} onChange={(e) => setF({ ...f, country: e.target.value })}><option>Nigeria</option><option>Ghana</option><option>United Kingdom</option><option>Other</option></Select></Field>
-            <Field label="Locale" required><Select value={f.locale} onChange={(e) => setF({ ...f, locale: e.target.value })}><option value="en-NG">en-NG (English · Nigeria)</option><option value="en-GH">en-GH (English · Ghana)</option><option value="en-GB">en-GB (English · UK)</option></Select></Field>
-            <Field label="Timezone" required><Select value={f.timezone} onChange={(e) => setF({ ...f, timezone: e.target.value })}><option>Africa/Lagos</option><option>Africa/Accra</option><option>Europe/London</option></Select></Field>
-            <Field label="Currency" required><Select value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}><option value="NGN">NGN (₦)</option><option value="GHS">GHS</option><option value="GBP">GBP</option></Select></Field>
+            <Field label="Phone / WhatsApp" required><Input type="tel" value={f.phone} onChange={(e) => { mark(); setF({ ...f, phone: e.target.value }) }} /></Field>
+            <Field label="Email" required error={err.email}><Input type="email" value={f.email} invalid={!!err.email} onChange={(e) => { mark(); setF({ ...f, email: e.target.value }) }} /></Field>
+            <Field label="Country" required><Select value={f.country} onChange={(e) => { mark(); setF({ ...f, country: e.target.value }) }}><option>Nigeria</option><option>Ghana</option><option>United Kingdom</option><option>Other</option></Select></Field>
+            <Field label="Locale" required><Select value={f.locale} onChange={(e) => { mark(); setF({ ...f, locale: e.target.value }) }}><option value="en-NG">en-NG (English · Nigeria)</option><option value="en-GH">en-GH (English · Ghana)</option><option value="en-GB">en-GB (English · UK)</option></Select></Field>
+            <Field label="Timezone" required><Select value={f.timezone} onChange={(e) => { mark(); setF({ ...f, timezone: e.target.value }) }}><option>Africa/Lagos</option><option>Africa/Accra</option><option>Europe/London</option></Select></Field>
+            <Field label="Currency" required><Select value={f.currency} onChange={(e) => { mark(); setF({ ...f, currency: e.target.value }) }}><option value="NGN">NGN (₦)</option><option value="GHS">GHS</option><option value="GBP">GBP (£)</option></Select></Field>
           </div></Card>
         <Card><CardHeader title="Receiving bank account details" desc="Displayed on your public event pages when donors wish to send money directly to your organisation." />
           <div className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-4">
-              <Field label="Bank name"><Input value={bank.bank} placeholder="e.g. Zenith Bank" onChange={(e) => setBank({ ...bank, bank: e.target.value })} /></Field>
-              <Field label="Account number"><Input value={bank.number} placeholder="10-digit account number" onChange={(e) => setBank({ ...bank, number: e.target.value })} /></Field>
+              <Field label="Bank name"><Input value={bank.bank} placeholder="e.g. Zenith Bank" onChange={(e) => { mark(); setBank({ ...bank, bank: e.target.value }) }} /></Field>
+              <Field label="Account number"><Input value={bank.number} placeholder="10-digit account number" onChange={(e) => { mark(); setBank({ ...bank, number: e.target.value }) }} /></Field>
             </div>
             <Field label="Organisation account name" hint="Should match your mosque or trustee name—never a personal account.">
-              <Input value={bank.name} placeholder="e.g. Central Mosque Ramadan Committee" onChange={(e) => setBank({ ...bank, name: e.target.value })} />
+              <Input value={bank.name} placeholder="e.g. Central Mosque Ramadan Committee" onChange={(e) => { mark(); setBank({ ...bank, name: e.target.value }) }} />
             </Field>
             {bank.name.trim() && (
               <div className="flex items-center gap-2 text-xs">
@@ -293,21 +313,23 @@ function Roles() {
 }
 
 function Notifications() {
+  const st = useStore()
   const toast = useToast()
   const [s, setS] = useState({ pledge: true, volunteer: true, late: true, change: true, digest: false, wa: false })
   const set = (k: keyof typeof s) => (v: boolean) => { setS({ ...s, [k]: v }); toast('Preference saved') }
   return (
     <div className="max-w-2xl space-y-6">
-      <Card><CardHeader title="Email notifications" desc="Sent to your account email. IftarLink only emails contributors who supplied an address and agreed." />
+      <Card><CardHeader title="Email notifications" desc="Sent via Brevo to your official organisation email when pledges, volunteers, or team invites occur." />
         <div className="space-y-5 divide-y divide-sand-200 [&>*:not(:first-child)]:pt-5">
           <Toggle checked={s.pledge} onChange={set('pledge')} label="New pledges" desc="When someone pledges food or supplies on a public page." />
           <Toggle checked={s.volunteer} onChange={set('volunteer')} label="New volunteer sign-ups" />
           <Toggle checked={s.late} onChange={set('late')} label="Late or at-risk deliveries and tasks" />
           <Toggle checked={s.change} onChange={set('change')} label="Requests to change or withdraw a commitment" desc="Recommended. These need an alternative arrangement." />
-          <Toggle checked={s.digest} onChange={set('digest')} label="Daily readiness summary" desc="Each morning at 8:00 AM Africa/Lagos time." />
+          <Toggle checked={s.digest} onChange={set('digest')} label="Daily readiness summary" desc={`Each morning at 8:00 AM (${st.org.timezone || 'Africa/Lagos'}).`} />
         </div></Card>
-      <Card><CardHeader title="WhatsApp" /><Toggle checked={s.wa} onChange={set('wa')} label="Automatic WhatsApp reminders" desc="Not available yet. For now, use the share links and ready-made message text on each event." />
-        <p className="mt-3 text-xs text-muted">A notification being sent does not mean it was read or that a commitment will be fulfilled.</p></Card>
+      <Card><CardHeader title="WhatsApp" />
+        <p className="text-sm text-muted">Automatic WhatsApp reminders are not enabled yet. Use the ready-made WhatsApp share links on each event page.</p>
+        <p className="mt-2 text-xs text-muted">A notification being sent does not mean it was read or that a commitment will be fulfilled.</p></Card>
     </div>
   )
 }
@@ -315,6 +337,7 @@ function Notifications() {
 function Verification() {
   const st = useStore(); const toast = useToast()
   const v = st.org.verification
+  const dirtyRef = useRef(false)
   const steps = [['Organisation identity', 'Registered name and address provided'], ['Official contacts', 'Official phone, email and physical mosque address verified'], ['Leadership & institutional proof', 'Two independent officers, Google Maps pin & CAC/Imam proof (flyers alone are not accepted)'], ['Live review by IftarLink', 'A reviewer confirms directly with leadership before a badge is issued']]
   const [evForm, setEvForm] = useState({
     imamName: st.org.verificationProof?.imamName || '',
@@ -325,8 +348,24 @@ function Verification() {
     mapsUrl: st.org.verificationProof?.mapsUrl || '',
     proofDoc: st.org.verificationProof?.proofDoc || '',
   })
+  const [flyerUrl, setFlyerUrl] = useState(st.org.flyerUrl || '')
   const [evErr, setEvErr] = useState('')
   const [bank, setBank] = useState({ bank: st.org.bank.bank, name: st.org.bank.name, number: st.org.bank.number })
+
+  useEffect(() => {
+    if (dirtyRef.current) return
+    setEvForm({
+      imamName: st.org.verificationProof?.imamName || '',
+      imamPhone: st.org.verificationProof?.imamPhone || '',
+      treasurerName: st.org.verificationProof?.treasurerName || '',
+      treasurerEmail: st.org.verificationProof?.treasurerEmail || '',
+      regRef: st.org.verificationProof?.regRef || '',
+      mapsUrl: st.org.verificationProof?.mapsUrl || '',
+      proofDoc: st.org.verificationProof?.proofDoc || '',
+    })
+    setFlyerUrl(st.org.flyerUrl || '')
+    setBank({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
+  }, [st.org])
 
   const submitVerification = () => {
     if (!evForm.imamName.trim() || !evForm.imamPhone.trim() || !evForm.regRef.trim()) {
@@ -346,7 +385,12 @@ function Verification() {
       mapsUrl: evForm.mapsUrl.trim(),
       submittedAt: new Date().toISOString(),
     }
-    st.updateOrg({ verificationProof: proofPayload, verification: 'in_review' })
+    dirtyRef.current = false
+    st.updateOrg({
+      verificationProof: proofPayload,
+      verification: 'in_review',
+      ...(flyerUrl !== st.org.flyerUrl ? { flyerUrl } : {}),
+    })
     if (proofPayload.treasurerEmail) {
       void syncApi('/api/verification-endorsement', 'POST', {
         treasurerEmail: proofPayload.treasurerEmail,
@@ -422,7 +466,37 @@ function Verification() {
               <Input type="url" value={evForm.mapsUrl} onChange={(e) => setEvForm({ ...evForm, mapsUrl: e.target.value })} placeholder="https://maps.google.com/..." />
             </Field>
           </div>
-          <Field label="Official letterhead / CAC certificate" hint="PNG, JPG or WebP photo up to 2 MB (optional during pilot).">
+          <Field label="Official donation flyer" hint="Upload your appeal or programme flyer (PNG, JPG or WebP up to 2 MB).">
+            <div className="space-y-2.5">
+              {flyerUrl && <img src={flyerUrl} alt="Donation flyer preview" className="max-h-40 rounded border border-sand-200 bg-ivory-50 object-contain p-1" />}
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
+                  <Upload size={14} />
+                  {flyerUrl ? 'Replace flyer' : 'Upload donation flyer'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (!file) return
+                      try {
+                        const url = await readLogoFile(file)
+                        dirtyRef.current = true
+                        setFlyerUrl(url)
+                        toast('Donation flyer attached — click Submit for human review to save')
+                      } catch (ex) {
+                        toast(ex instanceof Error ? ex.message : 'Invalid file', 'error')
+                      }
+                    }}
+                  />
+                </label>
+                {flyerUrl && <span className="text-xs font-medium text-pine-700 inline-flex items-center gap-1"><Check size={14} />Flyer attached</span>}
+              </div>
+            </div>
+          </Field>
+          <Field label="Official letterhead / CAC certificate" hint="PNG, JPG or WebP photo up to 2 MB (optional).">
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
                 <Upload size={14} />
@@ -472,10 +546,35 @@ function Verification() {
 }
 
 function PlanAccess() {
-  const st = useStore()
+  const st = useStore(); const toast = useToast()
   const p = st.org.plan
   const tierLabel = p.tier === 'free' ? 'Free · Pilot' : p.tier === 'pro' ? 'Pro' : 'Enterprise'
   const statusLabel = p.status === 'active' ? 'Active' : p.status === 'trial' ? 'Trial' : 'Sponsored'
+  const downloadExport = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      org: st.org,
+      programmes: st.programmes,
+      events: st.events,
+      requirements: st.requirements,
+      contributions: st.contributions,
+      sponsorships: st.sponsorships,
+      financials: st.financials,
+      volunteers: st.volunteers,
+      signups: st.signups,
+      tasks: st.tasks,
+      members: st.members,
+      activity: st.activity,
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${st.org.slug || 'iftarlink'}-workspace-export.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast('Workspace data exported')
+  }
   return (
     <div className="max-w-2xl space-y-6">
       <Card>
@@ -497,7 +596,10 @@ function PlanAccess() {
         </ul>
         <div className="mt-5 pt-4 border-t border-sand-200 flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-muted">Proposed future tiers (Free, Pro, Enterprise) have no approved prices until pilot validation completes.</span>
-          <Button variant="secondary" size="sm" to="/plans">View proposed future tiers <ArrowRight size={14} /></Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={downloadExport}><Download size={14} />Export workspace JSON</Button>
+            <Button variant="secondary" size="sm" to="/plans">View proposed future tiers <ArrowRight size={14} /></Button>
+          </div>
         </div>
       </Card>
       <Card>
@@ -516,22 +618,41 @@ function PlanAccess() {
 
 function Log() {
   const st = useStore()
-  return <Card><CardHeader title="Activity log" desc="Important changes to membership, records and requirements." />
-    <ol className="divide-y divide-sand-200">{st.activity.map((a) => <li key={a.id} className="py-3 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4 text-sm"><span>{a.text}</span><span className="text-xs sm:text-sm text-muted whitespace-nowrap">{a.time}</span></li>)}</ol></Card>
+  return (
+    <Card><CardHeader title="Activity log" desc="Important changes to membership, records and requirements." />
+      {st.activity.length === 0 ? (
+        <EmptyState title="No activity logged yet" desc="Important actions across events, pledges, volunteers, and settings will appear here." />
+      ) : (
+        <ol className="divide-y divide-sand-200">{st.activity.map((a) => <li key={a.id} className="py-3 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4 text-sm"><span>{a.text}</span><span className="text-xs sm:text-sm text-muted whitespace-nowrap">{a.time}</span></li>)}</ol>
+      )}
+    </Card>
+  )
 }
 
 const VALID_TABS = new Set(['profile', 'team', 'roles', 'notif', 'verify', 'plan', 'log'])
 
 export function SettingsPage() {
-  const [tab, setTab] = useState(() => {
+  const readTab = () => {
     if (typeof window === 'undefined') return 'profile'
     const q = new URLSearchParams(window.location.search).get('tab') || ''
     return VALID_TABS.has(q) ? q : 'profile'
-  })
+  }
+  const [tab, setTab] = useState(readTab)
+  useEffect(() => {
+    const sync = () => setTab(readTab())
+    window.addEventListener('routechange', sync)
+    window.addEventListener('popstate', sync)
+    return () => {
+      window.removeEventListener('routechange', sync)
+      window.removeEventListener('popstate', sync)
+    }
+  }, [])
   const st = useStore()
+  const v = st.org.verification
+  const vLabel = v === 'verified' ? 'Verified' : v === 'in_review' ? 'Verification in review' : 'Not verified'
   return (
     <div>
-      <PageHeader title="Organisation Settings" desc={st.org.name} actions={<Badge tone={st.org.verification === 'verified' ? 'solid' : 'gold'}><BadgeCheck size={13} />{st.org.verification === 'verified' ? 'Verified' : 'Verification in review'}</Badge>} />
+      <PageHeader title="Organisation Settings" desc={st.org.name} actions={<Badge tone={v === 'verified' ? 'solid' : v === 'in_review' ? 'gold' : 'neutral'}><BadgeCheck size={13} />{vLabel}</Badge>} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'profile', label: 'Profile & contacts' }, { value: 'team', label: 'Team', count: st.members.length }, { value: 'roles', label: 'Roles & permissions' }, { value: 'notif', label: 'Notifications' }, { value: 'verify', label: 'Verification' }, { value: 'plan', label: 'Plan & access' }, { value: 'log', label: 'Activity log' }]} />
       {tab === 'profile' && <Profile />}{tab === 'team' && <Team />}{tab === 'roles' && <Roles />}{tab === 'notif' && <Notifications />}{tab === 'verify' && <Verification />}{tab === 'plan' && <PlanAccess />}{tab === 'log' && <Log />}
     </div>

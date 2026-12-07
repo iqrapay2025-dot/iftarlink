@@ -1,11 +1,26 @@
+import { supabase } from './supabase'
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  if (!supabase) return {}
+  try {
+    const { data } = await supabase.auth.getSession()
+    const token = data?.session?.access_token
+    return token ? { Authorization: `Bearer ${token}` } : {}
+  } catch {
+    return {}
+  }
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const authHeaders = await getAuthHeaders()
   const res = await fetch(path, {
     credentials: 'include',
+    ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...authHeaders,
       ...(init?.headers || {}),
     },
-    ...init,
   })
   if (!res.ok) {
     let message = `Request failed (${res.status})`
@@ -20,14 +35,24 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return (await res.json()) as T
 }
 
+const PROD_EMAIL_ENDPOINTS = new Set([
+  '/api/members',
+  '/api/contributions',
+  '/api/financials',
+  '/api/volunteer-signups',
+  '/api/verification-endorsement',
+])
+
 export function syncApi(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) {
-  if (!import.meta.env.DEV) return Promise.resolve()
+  if (!import.meta.env.DEV && !PROD_EMAIL_ENDPOINTS.has(path)) {
+    return Promise.resolve()
+  }
 
   return apiFetch(path, {
     method,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   }).catch((err) => {
-    // Keep optimistic demo mode functional if API server is not started
+    // Keep optimistic workspace flow resilient if an optional notification endpoint fails
     console.warn(`[syncApi ${method} ${path}]`, err?.message || err)
   })
 }

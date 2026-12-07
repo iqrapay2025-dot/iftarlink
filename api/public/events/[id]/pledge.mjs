@@ -1,0 +1,77 @@
+import { parseBody } from '../../../_auth.mjs'
+import { sendPledgeNotificationEmail } from '../../../../server/email.mjs'
+import { getSupabaseAdmin } from '../../../../server/supabaseAdmin.mjs'
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' })
+  }
+
+  try {
+    const sb = getSupabaseAdmin()
+    if (!sb) return res.status(503).json({ error: 'Service not configured' })
+
+    const eventId = Array.isArray(req.query?.id) ? req.query.id[0] : String(req.query?.id || '')
+    const b = await parseBody(req)
+    const reqId = String(b.reqId || '').trim()
+    const qty = Number(b.qty)
+    const who = b.anonymous ? 'Anonymous contributor' : String(b.who || '').trim()
+    const phone = String(b.phone || '').trim()
+    const email = String(b.email || '').trim()
+    const delivery = String(b.delivery || 'Drop-off at the centre')
+
+    if (!reqId || !Number.isFinite(qty) || qty <= 0 || !who || (!phone && !email)) {
+      return res.status(400).json({ error: 'Missing required pledge details' })
+    }
+
+    const [{ data: reqRow }, { data: evRow }] = await Promise.all([
+      sb.from('food_requirements').select('*').eq('id', reqId).eq('event_id', eventId).maybeSingle(),
+      sb.from('iftar_events').select('*').eq('id', eventId).maybeSingle(),
+    ])
+    if (!reqRow || !evRow || evRow.status !== 'published') {
+      return res.status(404).json({ error: 'Open event requirement not found' })
+    }
+
+    const { data: inserted, error: insErr } = await sb
+      .from('contributions')
+      .insert({
+        organisation_id: reqRow.organisation_id,
+        requirement_id: reqId,
+        event_id: eventId,
+        kind: 'item',
+        contributor_name: who,
+        contributor_phone: phone,
+        contributor_email: email,
+        pledged_qty: qty,
+        received_qty: 0,
+        status: 'submitted',
+        source: 'public',
+        delivery_preference: delivery,
+        is_anonymous: Boolean(b.anonymous),
+      })
+      .select('id, manage_token')
+      .single()
+
+    if (insErr) return res.status(500).json({ error: insErr.message })
+
+    const { data: org } = await sb.from('organisations').select('name, email').eq('id', reqRow.organisation_id).maybeSingle()
+    await sendPledgeNotificationEmail({
+      orgEmail: org?.email,
+      orgName: org?.name,
+      eventName: evRow.name,
+      item: reqRow.item,
+      qty,
+      unit: reqRow.unit,
+      donorName: who,
+      donorPhone: phone || email,
+      delivery,
+      source: 'public',
+    })
+
+    return res.status(201).json({ id: inserted.id, manageToken: inserted.manage_token })
+  } catch (err) {
+    if (err?.message === 'Payload too large') return res.status(413).json({ error: 'Payload too large' })
+    console.error('[vercel public pledge error]', err)
+    return res.status(500).json({ error: 'Internal server error' })
+  }
+}

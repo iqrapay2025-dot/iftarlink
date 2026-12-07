@@ -5,21 +5,25 @@ import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { readLogoFile } from '../lib/api'
 import { checkAccountNameMatch } from '../lib/trust'
-import { addDays, fmtDate, TODAY, type IftarEvent } from '../lib/data'
+import { addDays, fmtDate, todayIso, type IftarEvent } from '../lib/data'
 import { ContributionsTable, RequirementsPanel } from './Contributions'
 import { EventRoles } from './Volunteers'
 import { TaskList } from './Logistics'
 
 /* ---------- Calendar ---------- */
-export function CalendarView({ events, initial = '2027-03', programmeStart }: { events: IftarEvent[]; initial?: string; programmeStart?: string }) {
-  const [ym, setYm] = useState(initial)
+export function CalendarView({ events, initial, programmeStart }: { events: IftarEvent[]; initial?: string; programmeStart?: string }) {
+  const st = useStore()
+  const currentDay = todayIso(st.org.timezone)
+  const fallbackYm = events[0]?.date ? events[0].date.slice(0, 7) : currentDay.slice(0, 7)
+  const [ym, setYm] = useState(initial || fallbackYm)
   const [y, m] = ym.split('-').map(Number)
   const first = new Date(Date.UTC(y, m - 1, 1))
   const offset = (first.getUTCDay() + 6) % 7 // Monday first
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
   const cells = Array.from({ length: Math.ceil((offset + days) / 7) * 7 }, (_, i) => i - offset + 1)
   const shift = (n: number) => { const d = new Date(Date.UTC(y, m - 1 + n, 1)); setYm(d.toISOString().slice(0, 7)) }
-  const dayOf = (iso: string) => Math.round((new Date(iso).getTime() - new Date(programmeStart ?? '2027-02-18').getTime()) / 864e5) + 1
+  const startRef = programmeStart || st.programmes.find((p) => p.status === 'active')?.start || events[0]?.date || ''
+  const dayOf = (iso: string) => startRef ? Math.round((new Date(iso + 'T12:00:00Z').getTime() - new Date(startRef + 'T12:00:00Z').getTime()) / 864e5) + 1 : 0
   return (
     <Card pad={false}>
       <div className="flex items-center justify-between px-4 py-3 border-b border-sand-200">
@@ -33,8 +37,8 @@ export function CalendarView({ events, initial = '2027-03', programmeStart }: { 
           const evs = iso ? events.filter((e) => e.date === iso) : []
           const rd = iso ? dayOf(iso) : 0
           return (
-            <div key={i} className={cn('min-h-18 sm:min-h-24 border-b border-r border-sand-200 p-1 sm:p-1.5 nth-[7n]:border-r-0', !iso && 'bg-ivory-50', iso === TODAY && 'bg-gold-50')}>
-              {iso && <div className="flex justify-between items-start"><span className={cn('text-xs font-semibold', iso === TODAY ? 'bg-pine-800 text-white rounded-full size-5 inline-flex items-center justify-center' : 'text-muted')}>{d}</span>{rd >= 1 && rd <= 30 && <span className="hidden sm:block text-[10px] text-faint">R{rd}</span>}</div>}
+            <div key={i} className={cn('min-h-18 sm:min-h-24 border-b border-r border-sand-200 p-1 sm:p-1.5 nth-[7n]:border-r-0', !iso && 'bg-ivory-50', iso === currentDay && 'bg-gold-50')}>
+              {iso && <div className="flex justify-between items-start"><span className={cn('text-xs font-semibold', iso === currentDay ? 'bg-pine-800 text-white rounded-full size-5 inline-flex items-center justify-center' : 'text-muted')}>{d}</span>{rd >= 1 && rd <= 30 && <span className="hidden sm:block text-[10px] text-faint">R{rd}</span>}</div>}
               {evs.map((e) => (
                 <Link key={e.id} to={`/app/events/${e.id}`} className={cn('mt-1 block rounded px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-semibold truncate', e.status === 'completed' ? 'bg-ivory-200 text-muted' : e.status === 'draft' ? 'border border-dashed border-pine-500 text-pine-700' : 'bg-pine-800 text-white')}>
                   <span className="sm:hidden">D{e.day}</span><span className="hidden sm:inline">{e.name.replace('Iftar · ', 'Iftar ')}</span>
@@ -126,7 +130,7 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
     if (mode === 'edit' && event) { const a = st.updateEvent(event.id, base); toast(a ? `Event updated. ${a} pledges flagged for review.` : 'Event updated'); onDone(event.id) }
     else {
       const startRef = selectedProg?.start || f.date
-      const day = Math.max(1, Math.round((new Date(f.date).getTime() - new Date(startRef).getTime()) / 864e5) + 1)
+      const day = Math.max(1, Math.round((new Date(f.date + 'T12:00:00Z').getTime() - new Date(startRef + 'T12:00:00Z').getTime()) / 864e5) + 1)
       const id = st.addEvent({ ...base, programmeId: selectedProg!.id, day, pattern: 'custom' }, dup && (f.copyReq || f.copyRoles) ? event!.id : undefined, dup && f.copyRoles, f.copyReq)
       toast(dup ? 'Event duplicated' : 'Event created'); onDone(id)
     }
@@ -264,6 +268,8 @@ export function EventsPage() {
   const [view, setView] = useState<'list' | 'calendar'>('list'); const [filter, setFilter] = useState('upcoming'); const [q, setQ] = useState('')
   const loading = useLoading(450)
   const rows = useMemo(() => st.events.filter((e) => (filter === 'all' || (filter === 'upcoming' ? e.status !== 'completed' : e.status === filter)) && e.name.toLowerCase().includes(q.toLowerCase())), [st.events, filter, q])
+  const activeProg = st.programmes.find((p) => p.status === 'active') ?? st.programmes[0]
+  const calInitial = (rows[0]?.date || activeProg?.start || todayIso(st.org.timezone)).slice(0, 7)
   return (
     <div>
       <PageHeader title="Events" desc="Open an event to manage requirements, volunteers and logistics." actions={<Button to="/app/events/new"><Plus size={16} />New event</Button>} />
@@ -272,7 +278,7 @@ export function EventsPage() {
         <Segmented value={filter} onChange={setFilter} options={[{ value: 'upcoming', label: 'Upcoming' }, { value: 'draft', label: 'Drafts' }, { value: 'completed', label: 'Completed' }, { value: 'all', label: 'All' }]} />
         {view === 'list' && <SearchInput value={q} onChange={setQ} placeholder="Search events" />}
       </div>
-      {loading ? <div className="space-y-3">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-20" />)}</div> : view === 'calendar' ? <CalendarView events={rows} /> : rows.length === 0 ? (
+      {loading ? <div className="space-y-3">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-20" />)}</div> : view === 'calendar' ? <CalendarView events={rows} initial={calInitial} programmeStart={activeProg?.start} /> : rows.length === 0 ? (
         <Card><EmptyState icon={<CalendarDays size={22} />} title="No events match" desc="Change the filter, or create a new iftar event for this programme." action={<Button to="/app/events/new">New event</Button>} /></Card>
       ) : (
         <Card pad={false}><ul className="divide-y divide-sand-200">
@@ -304,12 +310,12 @@ export function ShareBox({ event }: { event: IftarEvent }) {
   const [msg, setMsg] = useState(text)
   return (
     <div className="space-y-4">
-      <Field label="Public link" required><div className="flex flex-col sm:flex-row gap-2"><Input readOnly value={url} onFocus={(e) => e.target.select()} /><Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(url); toast('Link copied') }}><Copy size={15} />Copy</Button></div></Field>
-      <Field label="Message for WhatsApp" required hint="Prefilled and editable. IftarLink does not send messages automatically."><Textarea rows={4} value={msg} onChange={(e) => setMsg(e.target.value)} /></Field>
+      <Field label="Public link" hideOptional><div className="flex flex-col sm:flex-row gap-2"><Input readOnly value={url} onFocus={(e) => e.target.select()} /><Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(url); toast('Link copied') }}><Copy size={15} />Copy</Button></div></Field>
+      <Field label="Message for WhatsApp" hideOptional hint="Prefilled and editable. IftarLink does not send messages automatically."><Textarea rows={4} value={msg} onChange={(e) => setMsg(e.target.value)} /></Field>
       <div className="flex flex-wrap gap-2.5">
         <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(msg)}`} className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-full bg-[#1f8f4f] text-white text-sm font-semibold hover:bg-[#177a42]"><WhatsAppIcon size={16} />Share on WhatsApp</a>
         <Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(msg); toast('Message copied') }}><Copy size={15} />Copy message</Button>
-        <Button variant="secondary" to={`/e/${event.id}`}><ExternalLink size={15} />Open public page</Button>
+        <Button variant="secondary" to={`/e/${event.id}?preview=1`}><ExternalLink size={15} />Open public page</Button>
       </div>
     </div>
   )
@@ -341,7 +347,11 @@ export function EventDetail({ id }: { id: string }) {
               ))}
             </div>
             <Card><CardHeader title="Still needed" desc="Items with a gap between required and pledged." action={<Button size="sm" variant="ghost" onClick={() => setTab('requirements')}>All requirements</Button>} />
-              {s.items.filter((i) => i.st.stillNeeded > 0).length === 0 ? <p className="text-sm text-pine-700 font-semibold">Everything is covered by pledges.</p> : (
+              {s.items.length === 0 ? (
+                <p className="text-sm text-muted">No food or supply requirements added yet. Open Requirements to list what is needed.</p>
+              ) : s.items.filter((i) => i.st.stillNeeded > 0).length === 0 ? (
+                <p className="text-sm text-pine-700 font-semibold">Everything is covered by pledges.</p>
+              ) : (
                 <ul className="space-y-3">{s.items.filter((i) => i.st.stillNeeded > 0).map(({ r, st: x }) => (
                   <li key={r.id}><div className="flex justify-between text-sm mb-1.5"><span className="font-semibold">{r.item}</span><span className="text-clay-600 font-semibold tabular-nums">{fmt(x.stillNeeded)} {r.unit} needed</span></div><Coverage required={r.required} pledged={x.pledged} received={x.received} /></li>
                 ))}</ul>)}
@@ -378,7 +388,7 @@ export function EventDetail({ id }: { id: string }) {
               {['Organisation name, location and official contacts', 'Date, time, venue and deadline', 'Items needed, with outstanding quantities and overall progress', 'Volunteer roles that still need people', 'Safety guidance on verifying payment details'].map((t) => <li key={t} className="flex gap-2"><Badge tone="green">Public</Badge>{t}</li>)}
               {['Names, phone numbers or amounts of contributors', 'Volunteer contact lists', 'Internal notes and financial records'].map((t) => <li key={t} className="flex gap-2"><Badge>Never shown</Badge>{t}</li>)}
             </ul>
-            <Button className="mt-5" variant="secondary" to={`/e/${e.id}`}><ExternalLink size={15} />Preview public page</Button>
+            <Button className="mt-5" variant="secondary" to={`/e/${e.id}?preview=1`}><ExternalLink size={15} />Preview public page</Button>
           </Card>
         </div>
       )}

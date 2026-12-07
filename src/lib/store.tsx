@@ -81,9 +81,11 @@ function build(
   makeId: (prefix: string) => string,
   ensureSbOrg: (patch: Partial<typeof D.ORG>) => boolean,
   isDemo: boolean,
+  authReady: boolean,
   currentUser: { name: string; email: string } | null,
   setCurrentUser: (u: { name: string; email: string } | null) => void,
 ) {
+  const today = () => D.todayIso(s.org.timezone)
   const log = (text: string, kind: D.Activity['kind']) => (st: State): State => ({ ...st, activity: [{ id: 'a' + Math.random(), text, time: 'Just now', kind }, ...st.activity] })
   const upd = (f: (s: State) => State, text?: string, kind?: D.Activity['kind']) => {
     set((st) => (text ? log(text, kind!)(f(st)) : f(st)))
@@ -122,14 +124,15 @@ function build(
   }
 
   return {
-    ...s, isDemo, currentUser, setCurrentUser, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
+    ...s, isDemo, authReady, currentUser, setCurrentUser, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
     eventName: (id: string) => s.events.find((e) => e.id === id)?.name ?? 'Whole programme',
     // ----- contributions
     addPledge: (p: { reqId: string; who: string; phone: string; qty: number; source: 'public' | 'organiser'; delivery?: string; anonymous?: boolean; autoConfirm?: boolean; received?: number }) => {
-      const req = s.requirements.find((r) => r.id === p.reqId)!
+      const req = s.requirements.find((r) => r.id === p.reqId)
+      if (!req) return ''
       const newId = makeId('c')
       const evName = s.events.find((e) => e.id === req.eventId)?.name ?? 'Iftar event'
-      upd((st) => ({ ...st, contributions: [...st.contributions, { id: newId, reqId: p.reqId, eventId: req.eventId, who: p.who, phone: p.phone, qty: p.qty, received: p.received ?? 0, status: p.autoConfirm ? 'confirmed' : 'submitted', source: p.source, created: D.TODAY, note: '', delivery: p.delivery ?? 'Drop-off at the centre', anonymous: !!p.anonymous }] }),
+      upd((st) => ({ ...st, contributions: [...st.contributions, { id: newId, reqId: p.reqId, eventId: req.eventId, who: p.who, phone: p.phone, qty: p.qty, received: p.received ?? 0, status: p.autoConfirm ? 'confirmed' : 'submitted', source: p.source, created: today(), note: '', delivery: p.delivery ?? 'Drop-off at the centre', anonymous: !!p.anonymous }] }),
         `New ${p.source === 'public' ? 'public ' : ''}pledge: ${p.qty} ${req.unit} of ${req.item} for ${evName}`, 'pledge')
       withSbOrg((orgId) => sbAddContribution(orgId, newId, req.eventId, p))
       void syncApi('/api/contributions', 'POST', { id: newId, ...p, orgEmail: s.org.email, orgName: s.org.name, eventName: evName, item: req.item, unit: req.unit })
@@ -141,12 +144,14 @@ function build(
       void syncApi(`/api/contributions/${encodeURIComponent(id)}`, 'PATCH', { ...patch, activityText: text })
     },
     recordReceipt: (id: string, qty: number) => {
-      const c = s.contributions.find((x) => x.id === id)!
-      const r = s.requirements.find((x) => x.id === c.reqId)!
+      const c = s.contributions.find((x) => x.id === id)
+      if (!c) return
+      const r = s.requirements.find((x) => x.id === c.reqId)
       const nextRec = c.received + qty
       const nextQty = Math.max(c.qty, nextRec)
       const nextStatus = c.status === 'submitted' ? 'confirmed' : c.status
-      upd((st) => ({ ...st, contributions: st.contributions.map((x) => (x.id === id ? { ...x, received: nextRec, qty: nextQty, status: nextStatus } : x)) }), `Recorded receipt of ${qty} ${r.unit} of ${r.item} for ${s.events.find((e) => e.id === r.eventId)?.name}`, 'receipt')
+      const itemLabel = r ? `${qty} ${r.unit} of ${r.item} for ${s.events.find((e) => e.id === r.eventId)?.name ?? 'event'}` : `${qty} units`
+      upd((st) => ({ ...st, contributions: st.contributions.map((x) => (x.id === id ? { ...x, received: nextRec, qty: nextQty, status: nextStatus } : x)) }), `Recorded receipt of ${itemLabel}`, 'receipt')
       withSbOrg((orgId) => sbUpdateContribution(orgId, id, { received: nextRec, qty: nextQty, status: nextStatus }))
       void syncApi(`/api/contributions/${encodeURIComponent(id)}/receipt`, 'POST', { qty })
     },
@@ -157,7 +162,8 @@ function build(
       void syncApi('/api/requirements', 'POST', { id, ...r })
     },
     updateRequirement: (id: string, patch: Partial<D.Requirement>) => {
-      const old = s.requirements.find((r) => r.id === id)!
+      const old = s.requirements.find((r) => r.id === id)
+      if (!old) return 0
       const flagged = patch.required !== undefined && patch.required !== old.required ? s.contributions.filter((c) => c.reqId === id && c.status !== 'withdrawn').length : 0
       upd((st) => ({ ...st, requirements: st.requirements.map((r) => (r.id === id ? { ...r, ...patch } : r)) }), `${old.item} requirement changed${patch.required !== undefined ? `: ${old.required} → ${patch.required} ${old.unit}` : ''}. ${flagged ? `${flagged} existing pledges kept and flagged for review` : 'Existing pledges kept'}`, 'event')
       withSbOrg((orgId) => sbUpdateRequirement(orgId, id, patch))
@@ -187,7 +193,8 @@ function build(
       void syncApi('/api/sponsorships', 'POST', { id, ...sp })
     },
     recordDelivery: (spId: string, batch: string, actualTotal: number, note?: string) => {
-      const sp = s.sponsorships.find((x) => x.id === spId)!
+      const sp = s.sponsorships.find((x) => x.id === spId)
+      if (!sp) return
       upd((st) => ({
         ...st,
         sponsorships: st.sponsorships.map((x) => {
@@ -196,7 +203,7 @@ function build(
           const exp = group.reduce((a, e) => a + e.qty, 0)
           return {
             ...x,
-            changes: note?.trim() ? [{ date: D.TODAY, text: `Delivery ${D.fmtDate(batch)}: ${note.trim()}` }, ...x.changes] : x.changes,
+            changes: note?.trim() ? [{ date: today(), text: `Delivery ${D.fmtDate(batch)}: ${note.trim()}` }, ...x.changes] : x.changes,
             entries: x.entries.map((e) => {
               if (e.batch !== batch || e.status === 'cancelled') return e
               const a = Math.round((e.qty * actualTotal) / Math.max(exp, 1))
@@ -208,7 +215,7 @@ function build(
       void syncApi(`/api/sponsorships/${encodeURIComponent(spId)}/deliveries`, 'POST', { batch, actualTotal, note })
     },
     updateSponsorship: (id: string, patch: Partial<D.Sponsorship>, change?: string) => upd((st) => ({
-      ...st, sponsorships: st.sponsorships.map((x) => (x.id === id ? { ...x, ...patch, changes: change ? [{ date: D.TODAY, text: change }, ...x.changes] : x.changes } : x)),
+      ...st, sponsorships: st.sponsorships.map((x) => (x.id === id ? { ...x, ...patch, changes: change ? [{ date: today(), text: change }, ...x.changes] : x.changes } : x)),
     }), change, 'pledge'),
     // ----- events
     addEvent: (e: Omit<D.IftarEvent, 'id'>, copyFrom?: string, copyRoles?: boolean, copyReqs = true) => {
@@ -234,7 +241,8 @@ function build(
       return id
     },
     updateEvent: (id: string, patch: Partial<D.IftarEvent>) => {
-      const old = s.events.find((e) => e.id === id)!
+      const old = s.events.find((e) => e.id === id)
+      if (!old) return 0
       const affected = patch.date && patch.date !== old.date ? s.contributions.filter((c) => c.eventId === id && c.status !== 'withdrawn').length : 0
       const nextEventFlyers = patch.flyerUrl !== undefined ? { ...(s.org.eventFlyers || {}), [id]: patch.flyerUrl } : undefined
       upd((st) => ({
@@ -267,7 +275,7 @@ function build(
     addVolunteerSignup: (p: { name: string; phone: string; email?: string; roleIds: string[]; availability?: string[] }) => {
       upd((st) => {
         let vol = st.volunteers.find((v) => v.phone === p.phone)
-        const volunteers = vol ? st.volunteers : [...st.volunteers, (vol = { id: makeId('u'), name: p.name, phone: p.phone, email: p.email ?? '', area: 'Lagos', availability: p.availability ?? ['Any evening'], prefs: [], joined: D.TODAY })]
+        const volunteers = vol ? st.volunteers : [...st.volunteers, (vol = { id: makeId('u'), name: p.name, phone: p.phone, email: p.email ?? '', area: st.org.city || 'Lagos', availability: p.availability ?? ['Any evening'], prefs: [], joined: today() })]
         return { ...st, volunteers, signups: [...st.signups, ...p.roleIds.map((roleId) => ({ id: makeId('s'), roleId, volunteerId: vol!.id, status: 'submitted' as const }))] }
       }, `${p.name} registered interest in volunteering`, 'volunteer')
       withSbOrg((orgId) => sbAddVolunteerSignup(orgId, p))
@@ -291,7 +299,7 @@ function build(
     },
     addVolunteer: (v: Omit<D.Volunteer, 'id' | 'joined'>) => {
       const id = makeId('u')
-      upd((st) => ({ ...st, volunteers: [{ ...v, id, joined: D.TODAY }, ...st.volunteers] }), `${v.name} added to the volunteer directory`, 'volunteer')
+      upd((st) => ({ ...st, volunteers: [{ ...v, id, joined: today() }, ...st.volunteers] }), `${v.name} added to the volunteer directory`, 'volunteer')
       void syncApi('/api/volunteers', 'POST', { id, ...v })
     },
     // ----- logistics
@@ -302,7 +310,8 @@ function build(
       void syncApi('/api/logistics', 'POST', { id, ...t })
     },
     updateTask: (id: string, patch: Partial<D.Task>) => {
-      const t = s.tasks.find((x) => x.id === id)!
+      const t = s.tasks.find((x) => x.id === id)
+      if (!t) return
       upd((st) => ({ ...st, tasks: st.tasks.map((x) => (x.id === id ? { ...x, ...patch } : x)) }), patch.status ? `Task “${t.items}” marked ${patch.status === 'collection' ? 'collection pending' : patch.status.replace('transit', 'in transit')}` : undefined, 'logistics')
       withSbOrg((orgId) => sbUpdateTask(orgId, id, patch))
       void syncApi(`/api/logistics/${encodeURIComponent(id)}`, 'PATCH', patch)
@@ -310,9 +319,10 @@ function build(
     // ----- team / settings
     addMember: (m: Omit<D.Member, 'id'>) => {
       const id = makeId('m')
+      const roleObj = s.roles.find((r) => r.id === m.roleId)
       upd((st) => ({ ...st, members: [...st.members, { ...m, id }] }), `${m.name || m.email} invited to the workspace`, 'team')
-      withSbOrg((orgId) => sbAddMember(orgId, id, m))
-      const roleName = s.roles.find((r) => r.id === m.roleId)?.name || m.roleId
+      withSbOrg((orgId) => sbAddMember(orgId, id, m, roleObj?.perms))
+      const roleName = roleObj?.name || m.roleId
       const appUrl = typeof window !== 'undefined' ? window.location.origin : ''
       void syncApi('/api/members', 'POST', { id, ...m, orgName: s.org.name, roleName, inviterName: currentUser?.name || s.org.name, appUrl })
     },
@@ -322,7 +332,8 @@ function build(
       void syncApi(`/api/members/${encodeURIComponent(id)}`, 'PATCH', { ...patch, activityText: text })
     },
     removeMember: (id: string) => {
-      const m = s.members.find((x) => x.id === id)!
+      const m = s.members.find((x) => x.id === id)
+      if (!m) return
       upd((st) => ({ ...st, members: st.members.filter((x) => x.id !== id) }), `${m.name || m.email} removed from the workspace`, 'team')
       withSbOrg((orgId) => sbRemoveMember(orgId, id))
       void syncApi(`/api/members/${encodeURIComponent(id)}`, 'DELETE')
@@ -352,6 +363,7 @@ const Ctx = createContext<Store | null>(null)
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [s, setS] = useState<State>(initial)
   const [isDemo, setIsDemo] = useState<boolean>(false)
+  const [authReady, setAuthReady] = useState<boolean>(!isSupabaseEnabled)
   const [currentUser, setCurrentUser] = useState<{ name: string; email: string } | null>(null)
   const sbOrgIdRef = useRef<string | null>(null)
   const sbUserRef = useRef<boolean>(false)
@@ -363,6 +375,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const run = async () => {
       let oid = sbOrgIdRef.current
       if (!oid && orgPromiseRef.current) oid = await orgPromiseRef.current
+      if (!oid && sbUserRef.current) {
+        orgPromiseRef.current = bootstrapOrganisation({ name: 'My Organisation' }).then((id) => {
+          if (id) sbOrgIdRef.current = id
+          return id
+        })
+        oid = await orgPromiseRef.current
+      }
       if (oid) await fn(oid)
     }
     void run()
@@ -385,36 +404,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true
     const hydrate = async () => {
-      if (isSupabaseEnabled && supabase) {
-        const ctx = await getAuthenticatedOrgContext().catch(() => null)
-        if (!active) return
-        if (ctx) {
-          sbUserRef.current = true
-          if (active) {
+      try {
+        if (isSupabaseEnabled && supabase) {
+          if (orgPromiseRef.current) await orgPromiseRef.current
+          const ctx = await getAuthenticatedOrgContext().catch(() => null)
+          if (!active) return
+          if (ctx) {
+            sbUserRef.current = true
             setIsDemo(false)
             setCurrentUser({ name: ctx.name, email: ctx.email })
-          }
-          if (ctx.orgId) {
-            sbOrgIdRef.current = ctx.orgId
-            const remote = await fetchSupabaseWorkspace(ctx.orgId)
-            if (active && remote) {
-              setS(remote)
-              return
+            if (ctx.orgId) {
+              sbOrgIdRef.current = ctx.orgId
+              const remote = await fetchSupabaseWorkspace(ctx.orgId)
+              if (active && remote) setS(remote)
+            } else if (!orgPromiseRef.current) {
+              sbOrgIdRef.current = null
+              setS(initial())
             }
           } else {
+            sbUserRef.current = false
             sbOrgIdRef.current = null
-            setS(initial())
-            return
-          }
-        } else {
-          sbUserRef.current = false
-          sbOrgIdRef.current = null
-          if (active) {
             setIsDemo(false)
           }
         }
+      } finally {
+        if (active) setAuthReady(true)
       }
-      // Keep clean empty state unless signed into a persisted session
     }
 
     void hydrate()
@@ -439,8 +454,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [ensureSbOrg])
 
   const store = useMemo(
-    () => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo, currentUser, setCurrentUser),
-    [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo, currentUser],
+    () => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo, authReady, currentUser, setCurrentUser),
+    [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, isDemo, authReady, currentUser],
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

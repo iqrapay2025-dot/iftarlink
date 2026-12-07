@@ -319,6 +319,47 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION accept_pending_invitations()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_name text;
+  v_updated integer := 0;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN 0;
+  END IF;
+
+  SELECT email, COALESCE(NULLIF(trim(raw_user_meta_data ->> 'full_name'), ''), split_part(email, '@', 1))
+  INTO v_email, v_name
+  FROM auth.users
+  WHERE id = v_uid;
+
+  IF v_email IS NULL OR trim(v_email) = '' THEN
+    RETURN 0;
+  END IF;
+
+  INSERT INTO public.profiles (id, full_name, email)
+  VALUES (v_uid, v_name, lower(trim(v_email)))
+  ON CONFLICT DO NOTHING;
+
+  UPDATE public.organisation_members
+  SET user_id = v_uid,
+      status = 'active'
+  WHERE lower(trim(email)) = lower(trim(v_email))
+    AND status = 'invited'
+    AND (user_id IS NULL OR user_id = v_uid);
+
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+  RETURN v_updated;
+END;
+$$;
+
 -- ============================================================================
 -- 7. Row-Level Security (Privacy by Default)
 -- ============================================================================
@@ -338,6 +379,7 @@ ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE activity_logs ENABLE ROW LEVEL SECURITY;
 
 -- Public read access is strictly limited to published event shells, aggregate requirements, and open roles.
+DROP POLICY IF EXISTS "Public can read basic verified or published org header" ON organisations;
 CREATE POLICY "Public can read basic verified or published org header"
   ON organisations FOR SELECT
   USING (
@@ -348,19 +390,46 @@ CREATE POLICY "Public can read basic verified or published org header"
     OR is_org_member(id)
   );
 
+DROP POLICY IF EXISTS "Authenticated users can create an organisation" ON organisations;
 CREATE POLICY "Authenticated users can create an organisation"
   ON organisations FOR INSERT
   WITH CHECK (auth.uid() IS NOT NULL);
 
+DROP POLICY IF EXISTS "Members can update own org with settings permission" ON organisations;
 CREATE POLICY "Members can update own org with settings permission"
   ON organisations FOR UPDATE
   USING (has_module_permission(id, 'Organisation settings', 'manage'));
 
+-- Prevent non-service-role clients from self-verifying or changing plan tier
+CREATE OR REPLACE FUNCTION guard_organisation_privileged_cols()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' THEN
+    IF NEW.verification_status IS DISTINCT FROM OLD.verification_status AND NEW.verification_status <> 'in_review' THEN
+      RAISE EXCEPTION 'Only platform administrators can verify an organisation';
+    END IF;
+    NEW.plan_tier := OLD.plan_tier;
+    NEW.plan_status := OLD.plan_status;
+    NEW.sponsored_by := OLD.sponsored_by;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_org_privileged_cols ON organisations;
+CREATE TRIGGER trg_guard_org_privileged_cols
+  BEFORE UPDATE ON organisations
+  FOR EACH ROW EXECUTE FUNCTION guard_organisation_privileged_cols();
+
+DROP POLICY IF EXISTS "Users manage own profile" ON profiles;
 CREATE POLICY "Users manage own profile"
   ON profiles FOR ALL
   USING (id = auth.uid())
   WITH CHECK (id = auth.uid());
 
+DROP POLICY IF EXISTS "Users can join as initial organisation owner" ON organisation_members;
 CREATE POLICY "Users can join as initial organisation owner"
   ON organisation_members FOR INSERT
   WITH CHECK (
@@ -372,30 +441,37 @@ CREATE POLICY "Users can join as initial organisation owner"
     )
   );
 
+DROP POLICY IF EXISTS "Org members can read team list" ON organisation_members;
 CREATE POLICY "Org members can read team list"
   ON organisation_members FOR SELECT
   USING (is_org_member(organisation_id));
 
+DROP POLICY IF EXISTS "Settings managers can manage team" ON organisation_members;
 CREATE POLICY "Settings managers can manage team"
   ON organisation_members FOR ALL
   USING (has_module_permission(organisation_id, 'Organisation settings', 'manage'));
 
+DROP POLICY IF EXISTS "Org members can read programmes" ON ramadan_programmes;
 CREATE POLICY "Org members can read programmes"
   ON ramadan_programmes FOR SELECT
   USING (is_org_member(organisation_id));
 
+DROP POLICY IF EXISTS "Programme managers can write programmes" ON ramadan_programmes;
 CREATE POLICY "Programme managers can write programmes"
   ON ramadan_programmes FOR ALL
   USING (has_module_permission(organisation_id, 'Programmes & events', 'manage'));
 
+DROP POLICY IF EXISTS "Published events are readable publicly; all events readable by members" ON iftar_events;
 CREATE POLICY "Published events are readable publicly; all events readable by members"
   ON iftar_events FOR SELECT
   USING (status = 'published' OR is_org_member(organisation_id));
 
+DROP POLICY IF EXISTS "Event managers can write events" ON iftar_events;
 CREATE POLICY "Event managers can write events"
   ON iftar_events FOR ALL
   USING (has_module_permission(organisation_id, 'Programmes & events', 'manage'));
 
+DROP POLICY IF EXISTS "Published event requirements are readable publicly" ON food_requirements;
 CREATE POLICY "Published event requirements are readable publicly"
   ON food_requirements FOR SELECT
   USING (
@@ -405,6 +481,7 @@ CREATE POLICY "Published event requirements are readable publicly"
     )
   );
 
+DROP POLICY IF EXISTS "Event or contribution managers can write requirements" ON food_requirements;
 CREATE POLICY "Event or contribution managers can write requirements"
   ON food_requirements FOR ALL
   USING (
@@ -413,6 +490,7 @@ CREATE POLICY "Event or contribution managers can write requirements"
   );
 
 -- Private records: NEVER readable by public/anon
+DROP POLICY IF EXISTS "Only authorised org members read contributions" ON contributions;
 CREATE POLICY "Only authorised org members read contributions"
   ON contributions FOR SELECT
   USING (
@@ -420,6 +498,7 @@ CREATE POLICY "Only authorised org members read contributions"
     OR (kind <> 'financial' AND has_module_permission(organisation_id, 'Contributions', 'view'))
   );
 
+DROP POLICY IF EXISTS "Authorised org members manage contributions" ON contributions;
 CREATE POLICY "Authorised org members manage contributions"
   ON contributions FOR ALL
   USING (
@@ -427,10 +506,18 @@ CREATE POLICY "Authorised org members manage contributions"
     OR (kind <> 'financial' AND has_module_permission(organisation_id, 'Contributions', 'manage'))
   );
 
-CREATE POLICY "Authorised org members access deliveries"
-  ON contribution_deliveries FOR ALL
+DROP POLICY IF EXISTS "Authorised org members read deliveries" ON contribution_deliveries;
+CREATE POLICY "Authorised org members read deliveries"
+  ON contribution_deliveries FOR SELECT
   USING (has_module_permission(organisation_id, 'Sponsorships', 'view'));
 
+DROP POLICY IF EXISTS "Authorised org members manage deliveries" ON contribution_deliveries;
+CREATE POLICY "Authorised org members manage deliveries"
+  ON contribution_deliveries FOR ALL
+  USING (has_module_permission(organisation_id, 'Sponsorships', 'manage'))
+  WITH CHECK (has_module_permission(organisation_id, 'Sponsorships', 'manage'));
+
+DROP POLICY IF EXISTS "Published event volunteer roles readable publicly" ON volunteer_roles;
 CREATE POLICY "Published event volunteer roles readable publicly"
   ON volunteer_roles FOR SELECT
   USING (
@@ -440,41 +527,66 @@ CREATE POLICY "Published event volunteer roles readable publicly"
     )
   );
 
+DROP POLICY IF EXISTS "Volunteer managers manage roles" ON volunteer_roles;
 CREATE POLICY "Volunteer managers manage roles"
   ON volunteer_roles FOR ALL
   USING (has_module_permission(organisation_id, 'Volunteers', 'manage'));
 
 -- Volunteer PII stays private to volunteer coordinators
+DROP POLICY IF EXISTS "Volunteer coordinators read signups" ON volunteer_signups;
 CREATE POLICY "Volunteer coordinators read signups"
   ON volunteer_signups FOR SELECT
   USING (has_module_permission(organisation_id, 'Volunteers', 'view'));
 
+DROP POLICY IF EXISTS "Public can submit volunteer signup for published event" ON volunteer_signups;
 CREATE POLICY "Public can submit volunteer signup for published event"
   ON volunteer_signups FOR INSERT
   WITH CHECK (
-    EXISTS (
+    status = 'submitted'
+    AND EXISTS (
       SELECT 1 FROM volunteer_roles vr
       JOIN iftar_events ie ON ie.id = vr.event_id
-      WHERE vr.id = volunteer_signups.role_id AND ie.status = 'published'
+      WHERE vr.id = volunteer_signups.role_id
+        AND vr.organisation_id = volunteer_signups.organisation_id
+        AND ie.status = 'published'
     )
   );
 
+DROP POLICY IF EXISTS "Volunteer coordinators update signups" ON volunteer_signups;
 CREATE POLICY "Volunteer coordinators update signups"
   ON volunteer_signups FOR UPDATE
   USING (has_module_permission(organisation_id, 'Volunteers', 'manage'));
 
-CREATE POLICY "Logistics coordinators manage tasks"
-  ON logistics_tasks FOR ALL
+DROP POLICY IF EXISTS "Logistics coordinators read tasks" ON logistics_tasks;
+CREATE POLICY "Logistics coordinators read tasks"
+  ON logistics_tasks FOR SELECT
   USING (has_module_permission(organisation_id, 'Logistics', 'view'));
 
+DROP POLICY IF EXISTS "Logistics coordinators manage tasks" ON logistics_tasks;
+CREATE POLICY "Logistics coordinators manage tasks"
+  ON logistics_tasks FOR ALL
+  USING (has_module_permission(organisation_id, 'Logistics', 'manage'))
+  WITH CHECK (has_module_permission(organisation_id, 'Logistics', 'manage'));
+
+DROP POLICY IF EXISTS "Members read own org notifications and activity logs" ON notifications;
 CREATE POLICY "Members read own org notifications and activity logs"
   ON notifications FOR SELECT
   USING (is_org_member(organisation_id));
 
+DROP POLICY IF EXISTS "Members read own org activity logs" ON activity_logs;
 CREATE POLICY "Members read own org activity logs"
   ON activity_logs FOR SELECT
   USING (is_org_member(organisation_id));
 
+DROP POLICY IF EXISTS "Members insert own org activity logs" ON activity_logs;
 CREATE POLICY "Members insert own org activity logs"
   ON activity_logs FOR INSERT
   WITH CHECK (is_org_member(organisation_id));
+
+-- Grant schema, table, sequence, and function privileges for Supabase API roles
+GRANT USAGE ON SCHEMA public TO service_role, authenticated, anon;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+GRANT EXECUTE ON FUNCTION accept_pending_invitations() TO authenticated;
+GRANT EXECUTE ON FUNCTION submit_public_pledge(uuid, text, text, numeric, text, boolean) TO anon, authenticated, service_role;

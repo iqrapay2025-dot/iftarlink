@@ -2,17 +2,25 @@ import { useState } from 'react'
 import { ArrowRight, Check, MapPin, MoreHorizontal, Plus, Truck, User } from 'lucide-react'
 import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Menu, Modal, PageHeader, Segmented, Select, Skeleton, StatusBadge, Textarea, cn, useLoading, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
-import { fmtDate, TODAY, type Task } from '../lib/data'
+import { fmtDate, todayIso, type Task } from '../lib/data'
 
 const FLOW: Task['status'][] = ['unassigned', 'assigned', 'collection', 'collected', 'transit', 'delivered']
 const NEXT: Record<string, string> = { unassigned: 'Assign someone', assigned: 'Ready for collection', collection: 'Mark collected', collected: 'Mark in transit', transit: 'Confirm delivery' }
-const isLate = (t: Task) => t.status !== 'delivered' && t.status !== 'cancelled' && t.due < TODAY + 'T12:00'
+const isLate = (t: Task) => Boolean(t.due) && t.status !== 'delivered' && t.status !== 'cancelled' && t.due.slice(0, 10) < todayIso()
 
 function TaskModal({ task, eventId, onClose }: { task?: Task; eventId?: string; onClose: () => void }) {
   const st = useStore(); const toast = useToast()
   const people = st.volunteers.slice(0, 5).map((v) => v.name)
-  const [f, setF] = useState({ eventId: task?.eventId ?? eventId ?? st.events.find((e) => e.status !== 'completed')!.id, items: task?.items ?? '', from: task?.from ?? '', to: task?.to ?? 'Centre kitchen store', due: task?.due ?? '', assignee: task?.assignee ?? '', notes: task?.notes ?? '' })
+  const fallbackEventId = task?.eventId ?? eventId ?? st.events.find((e) => e.status !== 'completed')?.id ?? st.events[0]?.id ?? ''
+  const [f, setF] = useState({ eventId: fallbackEventId, items: task?.items ?? '', from: task?.from ?? '', to: task?.to ?? 'Centre kitchen store', due: task?.due ?? '', assignee: task?.assignee ?? '', notes: task?.notes ?? '' })
   const [err, setErr] = useState<Record<string, string>>({})
+  if (st.events.length === 0) {
+    return (
+      <Modal open onClose={onClose} title="Create an event first" desc="Logistics tasks link to an iftar event.">
+        <EmptyState title="No events yet" desc="Create an iftar event before scheduling collection tasks." action={<Button to="/app/events/new" onClick={onClose}>Create event</Button>} />
+      </Modal>
+    )
+  }
   const submit = () => {
     const n: Record<string, string> = {}
     if (!f.items.trim()) n.items = 'Say what needs to be collected'
@@ -77,7 +85,7 @@ function DeliverModal({ t, onClose }: { t: Task; onClose: () => void }) {
 
 export function TaskCard({ t }: { t: Task }) {
   const st = useStore(); const toast = useToast()
-  const [edit, setEdit] = useState(false); const [del, setDel] = useState(false); const [cancel, setCancel] = useState(false); const [assign, setAssign] = useState(false)
+  const [edit, setEdit] = useState(false); const [del, setDel] = useState(false); const [cancel, setCancel] = useState(false)
   const advance = () => {
     if (t.status === 'unassigned') return setEdit(true)
     if (t.status === 'transit') return setDel(true)
@@ -88,7 +96,7 @@ export function TaskCard({ t }: { t: Task }) {
   return (
     <Card className={cn('p-4!', t.status === 'cancelled' && 'opacity-60')}>
       <div className="flex flex-wrap justify-between gap-2 sm:gap-3 items-start">
-        <div className="min-w-0 flex-1"><p className="font-semibold">{t.items}</p><p className="text-[13px] text-muted">{st.eventName(t.eventId)} · needed {fmtDate(t.due.slice(0, 10))}, {t.due.slice(11)}</p></div>
+        <div className="min-w-0 flex-1"><p className="font-semibold">{t.items}</p><p className="text-[13px] text-muted">{st.eventName(t.eventId)}{t.due ? ` · needed ${fmtDate(t.due.slice(0, 10))}${t.due.length > 11 ? `, ${t.due.slice(11)}` : ''}` : ''}</p></div>
         <div className="flex flex-wrap items-center gap-1 shrink-0">{isLate(t) && <Badge tone="red">Late</Badge>}<StatusBadge status={t.status} />
           <Menu items={[{ label: 'Edit task', onClick: () => setEdit(true) }, ...(!done ? ['sep' as const, { label: 'Cancel task', danger: true, onClick: () => setCancel(true) }] : [])]} trigger={<span aria-label="Task actions" className="p-1 block rounded-md hover:bg-ivory-200"><MoreHorizontal size={18} /></span>} /></div>
       </div>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { CalendarDays, ChevronDown, Globe, Link2, MoreHorizontal, Phone, Plus, UserPlus, Clock, MapPin } from 'lucide-react'
-import { Alert, Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, Coverage, CoverageLegend, EmptyState, Field, Input, Menu, Modal, PageHeader, SearchInput, Select, Skeleton, Stat, StatusBadge, Table, Tabs, Textarea, cn, useLoading, useToast } from '../components/ui'
+import { Alert, Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, Coverage, EmptyState, Field, Input, Menu, Modal, PageHeader, SearchInput, Select, Skeleton, Stat, StatusBadge, Table, Tabs, Textarea, cn, useLoading, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
 import { fmtDate, type VRole } from '../lib/data'
 
@@ -129,7 +129,8 @@ function RoleCard({ role, defaultOpen }: { role: VRole; defaultOpen?: boolean })
           {sg.length === 0 ? <p className="text-sm text-muted">No one has signed up yet.</p> : (
             <ul className="divide-y divide-sand-200 bg-white border border-sand-200 rounded-lg">
               {sg.map((s) => {
-                const v = st.volunteers.find((x) => x.id === s.volunteerId)!
+                const v = st.volunteers.find((x) => x.id === s.volunteerId)
+                if (!v) return null
                 return (
                   <li key={s.id} className="flex items-center gap-3 p-2.5 pr-3 flex-wrap">
                     <Avatar name={v.name} size={30} /><div className="flex-1 min-w-32"><p className="text-sm font-semibold">{v.name}</p><p className="text-xs text-muted">{v.phone}</p></div>
@@ -155,7 +156,9 @@ export function EventRoles({ eventId, hideAdd }: { eventId: string; hideAdd?: bo
   const roles = st.vroles.filter((r) => r.eventId === eventId)
   return (
     <div className="space-y-3">
-      <div className="flex justify-between items-center flex-wrap gap-2"><CoverageLegend />{!hideAdd && <Button size="sm" onClick={() => setAdd(true)}><Plus size={15} />Add role</Button>}</div>
+      {!hideAdd && (
+        <div className="flex justify-end items-center"><Button size="sm" onClick={() => setAdd(true)}><Plus size={15} />Add role</Button></div>
+      )}
       {roles.length === 0 ? <Card><EmptyState title="No volunteer roles yet" desc="Publish roles like serving or kitchen help so people can sign up from the public page." action={<Button onClick={() => setAdd(true)}>Add a role</Button>} /></Card> : roles.map((r) => <RoleCard key={r.id} role={r} />)}
       {add && <AddRoleModal eventId={eventId} onClose={() => setAdd(false)} />}
     </div>
@@ -170,7 +173,7 @@ function AddVolunteer({ onClose }: { onClose: () => void }) {
     if (!f.name.trim()) n.name = 'Enter their name'
     if (!f.phone.trim() && !f.email.trim()) n.phone = 'Add a phone number or an email so you can reach them'
     setErr(n); if (Object.keys(n).length) return
-    st.addVolunteer({ name: f.name, phone: f.phone, email: f.email, area: f.area || 'Lagos', availability: [f.av], prefs: [] }); toast('Volunteer added'); onClose()
+    st.addVolunteer({ name: f.name, phone: f.phone, email: f.email, area: f.area || st.org.city || 'Lagos', availability: [f.av], prefs: [] }); toast('Volunteer added'); onClose()
   }
   return (
     <Modal open onClose={onClose} title="Add volunteer" desc="Most people register from the public link; use this for people you speak to in person."
@@ -218,7 +221,11 @@ export function VolunteersPage() {
                 <div className="flex flex-wrap items-center justify-between md:justify-end gap-3">
                   <div className="flex items-center gap-2 text-sm">
                     <span className="text-muted tabular-nums"><b className="text-ink">{evStats.confirmed}</b> / {evStats.needed} confirmed</span>
-                    <Badge tone={evGap > 0 ? 'gold' : 'green'}>{evGap > 0 ? `${evGap} places open` : 'All places filled'}</Badge>
+                    {evStats.needed === 0 ? (
+                      <Badge tone="neutral">No roles yet</Badge>
+                    ) : (
+                      <Badge tone={evGap > 0 ? 'gold' : 'green'}>{evGap > 0 ? `${evGap} places open` : 'All places filled'}</Badge>
+                    )}
                   </div>
                   <Button size="sm" onClick={() => setAdd(true)}><Plus size={15} />Add role</Button>
                 </div>
@@ -229,23 +236,31 @@ export function VolunteersPage() {
         })()}
         {tab === 'signups' && (<div>
           <div className="w-full sm:w-56 mb-4"><Select aria-label="Status" value={sf} onChange={(e) => setSf(e.target.value)}><option value="all">All statuses</option><option value="submitted">Awaiting confirmation</option><option value="confirmed">Confirmed</option><option value="attended">Attended</option><option value="waitlisted">Waitlisted</option><option value="declined">Declined</option></Select></div>
-          <Card pad={false}><Table head={['Volunteer', 'Role', 'Event', 'Shift', 'Status', '']}>
-            {sigRows.map((s) => { const v = st.volunteers.find((x) => x.id === s.volunteerId)!, r = st.vroles.find((x) => x.id === s.roleId)!; return (
-              <tr key={s.id}><td><div className="flex items-center gap-2.5"><Avatar name={v.name} size={30} /><div><p className="font-semibold">{v.name}</p><p className="text-xs text-muted">{v.phone}</p></div></div></td><td>{r.name}</td><td className="whitespace-nowrap">{st.eventName(r.eventId).replace('Iftar · ', '')}</td><td className="whitespace-nowrap text-muted">{r.shift}</td><td><StatusBadge status={s.status} /></td>
-                <td className="text-right whitespace-nowrap">{s.status !== 'confirmed' && s.status !== 'attended' && <Button size="sm" variant="secondary" onClick={() => { st.setSignup(s.id, 'confirmed'); toast('Volunteer confirmed') }}>Confirm</Button>}</td></tr>) })}
-          </Table></Card></div>)}
+          {sigRows.length === 0 ? (
+            <Card><EmptyState title="No volunteer sign-ups yet" desc="People who apply from your public event page will appear here for confirmation." /></Card>
+          ) : (
+            <Card pad={false}><Table head={['Volunteer', 'Role', 'Event', 'Shift', 'Status', '']}>
+              {sigRows.map((s) => { const v = st.volunteers.find((x) => x.id === s.volunteerId), r = st.vroles.find((x) => x.id === s.roleId); if (!v || !r) return null; return (
+                <tr key={s.id}><td><div className="flex items-center gap-2.5"><Avatar name={v.name} size={30} /><div><p className="font-semibold">{v.name}</p><p className="text-xs text-muted">{v.phone}</p></div></div></td><td>{r.name}</td><td className="whitespace-nowrap">{st.eventName(r.eventId).replace('Iftar · ', '')}</td><td className="whitespace-nowrap text-muted">{r.shift}</td><td><StatusBadge status={s.status} /></td>
+                  <td className="text-right whitespace-nowrap">{s.status !== 'confirmed' && s.status !== 'attended' && <Button size="sm" variant="secondary" onClick={() => { st.setSignup(s.id, 'confirmed'); toast('Volunteer confirmed') }}>Confirm</Button>}</td></tr>) })}
+            </Table></Card>
+          )}</div>)}
         {tab === 'directory' && (<div>
           <div className="mb-4"><SearchInput value={q} onChange={setQ} placeholder="Search by name or area" /></div>
           <Alert tone="info">Volunteer contact details are visible only to organisers with volunteer access.</Alert>
-          <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
-            {st.volunteers.filter((v) => (v.name + v.area).toLowerCase().includes(q.toLowerCase())).map((v) => {
-              const mine = st.signups.filter((s) => s.volunteerId === v.id && (s.status === 'confirmed' || s.status === 'attended')).length
-              return (<Card key={v.id} className="p-4!"><div className="flex gap-3"><Avatar name={v.name} size={40} /><div className="min-w-0"><p className="font-semibold">{v.name}</p><p className="text-[13px] text-muted">{v.area}</p></div></div>
-                <p className="text-[13px] mt-3 text-muted"><b className="text-ink">Available:</b> {v.availability.join(', ')}</p>
-                <p className="text-[13px] text-muted"><b className="text-ink">Prefers:</b> {v.prefs.join(', ') || 'No preference'}</p>
-                <div className="flex flex-wrap justify-between items-center gap-2 mt-3 pt-3 border-t border-sand-200 text-[13px]"><span className="text-muted inline-flex items-center gap-1"><Phone size={13} />{v.phone}</span><Badge tone={mine ? 'green' : 'neutral'}>{mine} confirmed shifts</Badge></div></Card>)
-            })}
-          </div></div>)}
+          {st.volunteers.length === 0 ? (
+            <div className="mt-4"><Card><EmptyState title="No volunteers in directory yet" desc="Add volunteers manually or share your public event sign-up link." action={<Button onClick={() => setAddV(true)}>Add first volunteer</Button>} /></Card></div>
+          ) : (
+            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
+              {st.volunteers.filter((v) => (v.name + v.area).toLowerCase().includes(q.toLowerCase())).map((v) => {
+                const mine = st.signups.filter((s) => s.volunteerId === v.id && (s.status === 'confirmed' || s.status === 'attended')).length
+                return (<Card key={v.id} className="p-4!"><div className="flex gap-3"><Avatar name={v.name} size={40} /><div className="min-w-0"><p className="font-semibold">{v.name}</p><p className="text-[13px] text-muted">{v.area}</p></div></div>
+                  <p className="text-[13px] mt-3 text-muted"><b className="text-ink">Available:</b> {v.availability.join(', ')}</p>
+                  <p className="text-[13px] mt-1 text-muted"><b className="text-ink">Prefers:</b> {v.prefs.join(', ') || 'No preference'}</p>
+                  <div className="flex flex-wrap justify-between items-center gap-2 mt-3 pt-3 border-t border-sand-200 text-[13px]"><span className="text-muted inline-flex items-center gap-1"><Phone size={13} />{v.phone}</span><Badge tone={mine ? 'green' : 'neutral'}>{mine} confirmed shifts</Badge></div></Card>)
+              })}
+            </div>
+          )}</div>)}
       </>}
       {addV && <AddVolunteer onClose={() => setAddV(false)} />}
       {add && eventId && <AddRoleModal eventId={eventId} onClose={() => setAdd(false)} />}

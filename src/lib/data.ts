@@ -62,9 +62,36 @@ function rng(seed: number) {
 }
 const rand = rng(1448)
 const pick = <T,>(a: T[]) => a[Math.floor(rand() * a.length)]
-export const addDays = (d: string, n: number) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+export function todayIso(timeZone?: string): string {
+  try {
+    if (timeZone) {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+      if (/^\d{4}-\d{2}-\d{2}$/.test(parts)) return parts
+    }
+  } catch {
+    // ignore invalid timezone
+  }
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export const addDays = (d: string, n: number) => {
+  if (!d) return ''
+  const x = new Date(d + 'T12:00:00Z')
+  if (Number.isNaN(x.getTime())) return d
+  x.setUTCDate(x.getUTCDate() + n)
+  return x.toISOString().slice(0, 10)
+}
 export const dateOfDay = (n: number) => addDays('2027-02-18', n - 1)
-export const fmtDate = (d: string, o: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' })
+export const fmtDate = (d: string, o: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }) => {
+  if (!d) return '—'
+  const dt = new Date(d.length === 10 ? `${d}T12:00:00Z` : d)
+  if (Number.isNaN(dt.getTime())) return '—'
+  return dt.toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' })
+}
 
 export const programmes: Programme[] = [
   { id: 'p1448', name: 'Ramadan 1448 AH', season: '1448 AH / 2027', start: '2027-02-18', end: '2027-03-19', status: 'active', notes: 'Main community iftar programme at the centre. Alternate days in the first twenty days, then odd nights of the last ten.' },

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, ArrowRight, CalendarDays, CalendarRange, CheckCircle2, Circle, Clock, HandCoins, ShieldCheck, Truck, Users } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, Coverage, CoverageLegend, EmptyState, Modal, PageHeader, Skeleton, Stat, StatusBadge, cn, fmt, naira, useLoading } from '../components/ui'
+import { Alert, Badge, Button, Card, CardHeader, Coverage, CoverageLegend, EmptyState, Modal, PageHeader, Skeleton, Stat, StatusBadge, cn, fmt, formatMoney, useLoading } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore, type Store } from '../lib/store'
-import { TODAY, fmtDate } from '../lib/data'
+import { addDays, fmtDate, todayIso } from '../lib/data'
 
 export function aggregateItems(st: Store, eventIds: string[]) {
   const map = new Map<string, { item: string; unit: string; required: number; pledged: number; received: number; still: number; surplus: number }>()
@@ -16,12 +16,13 @@ export function aggregateItems(st: Store, eventIds: string[]) {
   })
   return [...map.values()]
 }
-export const isLate = (due: string) => due.slice(0, 10) < TODAY || (due.slice(0, 10) === TODAY && false)
+export const isLate = (due: string, currentDay = todayIso()) => Boolean(due) && due.slice(0, 10) < currentDay
 
 export function Overview() {
   const st = useStore()
-  const loading = useLoading(600)
-  const prog = st.programmes[0]
+  const loading = useLoading(400)
+  const prog = st.programmes.find((p) => p.status === 'active') ?? st.programmes[0]
+  const currentDay = todayIso(st.org.timezone)
   const upcoming = prog ? st.events.filter((e) => e.programmeId === prog.id && e.status !== 'completed') : []
   const next = upcoming.slice(0, 4)
   const items = aggregateItems(st, upcoming.map((e) => e.id)).sort((a, b) => (b.still / Math.max(b.required, 1)) - (a.still / Math.max(a.required, 1)))
@@ -31,19 +32,23 @@ export function Overview() {
   const vols = upcoming.map((e) => st.eventVolunteers(e.id))
   const vNeed = vols.reduce((a, v) => a + v.needed, 0), vConf = vols.reduce((a, v) => a + v.confirmed, 0)
   const openTasks = st.tasks.filter((t) => t.status !== 'delivered' && t.status !== 'cancelled')
-  const lateTasks = openTasks.filter((t) => t.due.slice(0, 10) <= TODAY && (t.due.slice(0, 10) < TODAY || t.status === 'collection'))
+  const lateTasks = openTasks.filter((t) => t.due && (t.due.slice(0, 10) < currentDay || (t.due.slice(0, 10) === currentDay && t.status === 'collection')))
   const sums = upcoming.map((e) => st.eventSummary(e.id))
   const cov = sums.length ? sums.reduce((a, s) => a + s.covered, 0) / sums.length : 0
   const rec = sums.length ? sums.reduce((a, s) => a + s.received, 0) / sums.length : 0
   const awaiting = st.contributions.filter((c) => c.status === 'submitted' && st.events.find((e) => e.id === c.eventId)?.status !== 'completed').length
   const withdrawn = st.contributions.filter((c) => c.status === 'withdrawn').length
+  const gapCutoff = addDays(currentDay, 7)
   const gaps = st.vroles.map((r) => ({ r, f: st.roleFill(r.id) })).filter((x) => {
     const ev = st.events.find((e) => e.id === x.r.eventId)
-    return x.f.gap > 0 && Boolean(ev && ev.date <= '2027-03-06')
+    return x.f.gap > 0 && Boolean(ev && ev.status !== 'completed' && ev.date >= currentDay && ev.date <= gapCutoff)
   }).sort((a, b) => (st.events.find((e) => e.id === a.r.eventId)?.date ?? '').localeCompare(st.events.find((e) => e.id === b.r.eventId)?.date ?? '') || b.f.gap - a.f.gap).slice(0, 5)
   const firstName = st.currentUser?.name?.trim().split(/\s+/)[0] || ''
   const greeting = firstName ? `Assalamu alaikum, ${firstName}` : 'Assalamu alaikum'
-  const day = 12
+  const totalDays = prog ? Math.max(1, Math.round((new Date(prog.end + 'T12:00:00Z').getTime() - new Date(prog.start + 'T12:00:00Z').getTime()) / 864e5) + 1) : 30
+  const rawDay = prog ? Math.round((new Date(currentDay + 'T12:00:00Z').getTime() - new Date(prog.start + 'T12:00:00Z').getTime()) / 864e5) + 1 : 0
+  const day = Math.min(Math.max(rawDay, 0), totalDays)
+  const pctDone = prog ? Math.round((day / totalDays) * 100) : 0
 
   const vp = st.org.verificationProof
   const hasBank = Boolean(st.org.bank?.bank?.trim() && st.org.bank?.name?.trim() && st.org.bank?.number?.trim())
@@ -184,7 +189,7 @@ export function Overview() {
 
   return (
     <div>
-      <PageHeader title={greeting} desc={`Here is where ${prog.name} stands today, ${fmtDate(TODAY, { weekday: 'long', day: 'numeric', month: 'long' })}.`}
+      <PageHeader title={greeting} desc={`Here is where ${prog.name} stands today, ${fmtDate(currentDay, { weekday: 'long', day: 'numeric', month: 'long' })}.`}
         actions={<><Button variant="secondary" to="/app/contributions">Record contribution</Button><Button to="/app/events/new">New iftar event</Button></>} />
       {verifyBanner}
 
@@ -192,13 +197,19 @@ export function Overview() {
       <Card className="mb-6 p-0! overflow-hidden">
         <div className="bg-pine-900 text-white p-5 sm:p-6 flex flex-wrap gap-6 items-center justify-between">
           <div>
-            <div className="flex items-center gap-2 mb-1"><Badge tone="gold">Active programme</Badge></div>
+            <div className="flex items-center gap-2 mb-1"><Badge tone="gold">{prog.status === 'active' ? 'Active programme' : prog.status === 'completed' ? 'Archived programme' : 'Draft programme'}</Badge></div>
             <h2 className="text-2xl font-semibold text-ivory-50">{prog.name}</h2>
-            <p className="text-pine-200 text-sm mt-1">{fmtDate(prog.start, { day: 'numeric', month: 'short' })} – {fmtDate(prog.end, { day: 'numeric', month: 'short', year: 'numeric' })} · Day {day} of 30 · {upcoming.length} iftars still to come</p>
+            <p className="text-pine-200 text-sm mt-1">
+              {fmtDate(prog.start, { day: 'numeric', month: 'short' })} – {fmtDate(prog.end, { day: 'numeric', month: 'short', year: 'numeric' })}
+              {' · '}
+              {day === 0 ? `Starts ${fmtDate(prog.start, { day: 'numeric', month: 'short' })}` : `Day ${day} of ${totalDays}`}
+              {' · '}
+              {upcoming.length} upcoming {upcoming.length === 1 ? 'iftar' : 'iftars'}
+            </p>
           </div>
           <div className="w-full sm:w-72">
-            <div className="flex justify-between text-xs text-pine-200 mb-1.5"><span>Ramadan progress</span><span>{Math.round((day / 30) * 100)}%</span></div>
-            <div className="h-2 rounded-full bg-white/15"><div className="h-full rounded-full bg-gold-400" style={{ width: (day / 30) * 100 + '%' }} /></div>
+            <div className="flex justify-between text-xs text-pine-200 mb-1.5"><span>Programme progress</span><span>{pctDone}%</span></div>
+            <div className="h-2 rounded-full bg-white/15"><div className="h-full rounded-full bg-gold-400" style={{ width: pctDone + '%' }} /></div>
             <Link to={`/app/programmes/${prog.id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-gold-400 mt-3 hover:underline">Open programme <ArrowRight size={14} /></Link>
           </div>
         </div>
@@ -206,8 +217,8 @@ export function Overview() {
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <Stat label="Upcoming food coverage (pledged)" value={Math.round(cov * 100) + '%'} sub={`${Math.round(rec * 100)}% actually received so far`} />
-        <Stat label="Money recorded as received" value={naira(received)} sub={`${naira(expected)} expected, not yet received`} />
-        <Stat label="Volunteer places confirmed" value={`${vConf}/${vNeed}`} sub={`${vNeed - vConf} places still open`} tone={vNeed - vConf > 40 ? 'warn' : undefined} />
+        <Stat label="Money recorded as received" value={formatMoney(received, st.org.currency, st.org.locale)} sub={`${formatMoney(expected, st.org.currency, st.org.locale)} expected, not yet received`} />
+        <Stat label="Volunteer places confirmed" value={`${vConf}/${vNeed}`} sub={`${Math.max(vNeed - vConf, 0)} places still open`} tone={vNeed - vConf > 40 ? 'warn' : undefined} />
         <Stat label="Logistics tasks outstanding" value={openTasks.length} sub={lateTasks.length ? `${lateTasks.length} overdue or at risk` : 'None overdue'} tone={lateTasks.length ? 'warn' : undefined} />
       </div>
 
@@ -216,13 +227,16 @@ export function Overview() {
           {/* Attention */}
           <Card>
             <CardHeader title="Needs your attention" desc="Things that could affect the next iftars." />
-            <ul className="divide-y divide-sand-200 -my-2">
-              {[
-                lateTasks.length > 0 && { icon: Truck, t: `${lateTasks.length} logistics ${lateTasks.length === 1 ? 'task is' : 'tasks are'} overdue or collection is pending`, d: lateTasks[0].items, to: '/app/logistics', tone: 'red' as const },
-                withdrawn > 0 && { icon: AlertTriangle, t: `${withdrawn} withdrawn pledge needs an alternative`, d: 'The requirement stays outstanding until covered.', to: '/app/contributions', tone: 'red' as const },
-                awaiting > 0 && { icon: HandCoins, t: `${awaiting} pledges are awaiting your confirmation`, d: 'Confirm or decline so quantities are accurate.', to: '/app/contributions', tone: 'gold' as const },
-                { icon: Users, t: `${vNeed - vConf} volunteer places still open`, d: 'Biggest gaps in serving and kitchen roles.', to: '/app/volunteers', tone: 'gold' as const },
-              ].filter(Boolean).map((x, i) => {
+            {lateTasks.length === 0 && withdrawn === 0 && awaiting === 0 && vNeed - vConf <= 0 ? (
+              <p className="text-sm text-muted">Everything looks calm right now — no urgent gaps or overdue items.</p>
+            ) : (
+              <ul className="divide-y divide-sand-200 -my-2">
+                {[
+                  lateTasks.length > 0 && { icon: Truck, t: `${lateTasks.length} logistics ${lateTasks.length === 1 ? 'task is' : 'tasks are'} overdue or collection is pending`, d: lateTasks[0].items, to: '/app/logistics', tone: 'red' as const },
+                  withdrawn > 0 && { icon: AlertTriangle, t: `${withdrawn} withdrawn pledge needs an alternative`, d: 'The requirement stays outstanding until covered.', to: '/app/contributions', tone: 'red' as const },
+                  awaiting > 0 && { icon: HandCoins, t: `${awaiting} pledges are awaiting your confirmation`, d: 'Confirm or decline so quantities are accurate.', to: '/app/contributions', tone: 'gold' as const },
+                  vNeed - vConf > 0 && { icon: Users, t: `${vNeed - vConf} volunteer places still open`, d: 'Fill serving, setup and kitchen shifts.', to: '/app/volunteers', tone: 'gold' as const },
+                ].filter(Boolean).map((x, i) => {
                 const a = x as { icon: typeof Truck; t: string; d: string; to: string; tone: 'red' | 'gold' }
                 return (
                   <li key={i}><Link to={a.to} className="flex items-center gap-3 py-3 hover:bg-ivory-100 -mx-2 px-2 rounded-md">
@@ -233,43 +247,52 @@ export function Overview() {
                 )
               })}
             </ul>
+            )}
           </Card>
 
           {/* Upcoming events */}
           <Card pad={false}>
             <div className="p-5 pb-3"><CardHeader title="Upcoming iftar events" desc="Coverage counts each item up to its target." action={<Button variant="ghost" size="sm" to="/app/events">All events</Button>} /></div>
-            <ul className="divide-y divide-sand-200">
-              {next.map((e) => {
-                const s = st.eventSummary(e.id), v = st.eventVolunteers(e.id)
-                return (
-                  <li key={e.id}><Link to={`/app/events/${e.id}`} className="grid sm:grid-cols-[150px_1fr_auto] gap-x-6 gap-y-2 items-center px-5 py-4 hover:bg-ivory-100">
-                    <div><p className="font-semibold">{e.name}</p><p className="text-[13px] text-muted">{fmtDate(e.date)} · {e.time}</p></div>
-                    <div>
-                      <div className="flex justify-between text-xs text-muted mb-1.5"><span>{Math.round(s.covered * 100)}% pledged · {Math.round(s.received * 100)}% received</span><span>{s.openItems} items still needed</span></div>
-                      <Coverage required={100} pledged={s.covered * 100} received={s.received * 100} />
-                    </div>
-                    <div className="text-[13px] text-muted flex flex-wrap items-center gap-2 sm:justify-end"><span className="inline-flex items-center gap-1"><Users size={14} />{v.confirmed}/{v.needed}</span> <StatusBadge status={e.status} /></div>
-                  </Link></li>
-                )
-              })}
-            </ul>
+            {next.length === 0 ? (
+              <p className="px-5 pb-5 text-sm text-muted">No upcoming events in this programme yet.</p>
+            ) : (
+              <ul className="divide-y divide-sand-200">
+                {next.map((e) => {
+                  const s = st.eventSummary(e.id), v = st.eventVolunteers(e.id)
+                  return (
+                    <li key={e.id}><Link to={`/app/events/${e.id}`} className="grid sm:grid-cols-[150px_1fr_auto] gap-x-6 gap-y-2 items-center px-5 py-4 hover:bg-ivory-100">
+                      <div><p className="font-semibold">{e.name}</p><p className="text-[13px] text-muted">{fmtDate(e.date)} · {e.time}</p></div>
+                      <div>
+                        <div className="flex justify-between text-xs text-muted mb-1.5"><span>{Math.round(s.covered * 100)}% pledged · {Math.round(s.received * 100)}% received</span><span>{s.openItems} items still needed</span></div>
+                        <Coverage required={100} pledged={s.covered * 100} received={s.received * 100} />
+                      </div>
+                      <div className="text-[13px] text-muted flex flex-wrap items-center gap-2 sm:justify-end"><span className="inline-flex items-center gap-1"><Users size={14} />{v.confirmed}/{v.needed}</span> <StatusBadge status={e.status} /></div>
+                    </Link></li>
+                  )
+                })}
+              </ul>
+            )}
           </Card>
 
           {/* Requirements */}
           <Card pad={false}>
             <div className="p-5 pb-3"><CardHeader title="Food and supply coverage" desc="Totals across all upcoming events, sorted by largest gap." action={<Button variant="ghost" size="sm" to="/app/contributions">Details</Button>} /><CoverageLegend /></div>
-            <div className="divide-y divide-sand-200">
-              {items.map((i) => (
-                <div key={i.item} className="px-5 py-3.5 grid sm:grid-cols-[170px_1fr_160px] gap-x-6 gap-y-1.5 items-center">
-                  <p className="font-semibold text-sm">{i.item}</p>
-                  <Coverage required={i.required} pledged={i.pledged} received={i.received} />
-                  <p className="text-[13px] tabular-nums text-muted sm:text-right">
-                    {i.still > 0 ? <b className="text-clay-600">{fmt(i.still)} {i.unit} needed</b> : <b className="text-pine-700">Covered</b>}
-                    <span className="block">{fmt(i.received)} recv · {fmt(i.pledged)} pledged / {fmt(i.required)}</span>
-                  </p>
-                </div>
-              ))}
-            </div>
+            {items.length === 0 ? (
+              <p className="px-5 pb-5 text-sm text-muted">No requirements added yet.</p>
+            ) : (
+              <div className="divide-y divide-sand-200">
+                {items.map((i) => (
+                  <div key={`${i.item}|${i.unit}`} className="px-5 py-3.5 grid sm:grid-cols-[170px_1fr_160px] gap-x-6 gap-y-1.5 items-center">
+                    <p className="font-semibold text-sm">{i.item}</p>
+                    <Coverage required={i.required} pledged={i.pledged} received={i.received} />
+                    <p className="text-[13px] tabular-nums text-muted sm:text-right">
+                      {i.still > 0 ? <b className="text-clay-600">{fmt(i.still)} {i.unit} needed</b> : <b className="text-pine-700">Covered</b>}
+                      <span className="block">{fmt(i.received)} recv · {fmt(i.pledged)} pledged / {fmt(i.required)}</span>
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
         </div>
 
@@ -288,25 +311,33 @@ export function Overview() {
           </Card>
           <Card>
             <CardHeader title="Logistics outstanding" action={<Button variant="ghost" size="sm" to="/app/logistics">Open</Button>} />
-            <ul className="space-y-3">
-              {openTasks.slice(0, 4).map((t) => (
-                <li key={t.id} className="text-sm"><div className="flex justify-between gap-2"><span className="font-medium truncate">{t.items}</span><StatusBadge status={t.status} /></div>
-                  <p className="text-xs text-muted flex items-center gap-1 mt-0.5"><Clock size={12} />{fmtDate(t.due.slice(0, 10))}, {t.due.slice(11)} · {t.assignee || 'No one assigned'}</p></li>
-              ))}
-            </ul>
+            {openTasks.length === 0 ? (
+              <p className="text-sm text-muted">No open logistics tasks.</p>
+            ) : (
+              <ul className="space-y-3">
+                {openTasks.slice(0, 4).map((t) => (
+                  <li key={t.id} className="text-sm"><div className="flex justify-between gap-2"><span className="font-medium truncate">{t.items}</span><StatusBadge status={t.status} /></div>
+                    <p className="text-xs text-muted flex items-center gap-1 mt-0.5"><Clock size={12} />{t.due ? `${fmtDate(t.due.slice(0, 10))}${t.due.length > 11 ? `, ${t.due.slice(11)}` : ''}` : 'No due time'} · {t.assignee || 'No one assigned'}</p></li>
+                ))}
+              </ul>
+            )}
           </Card>
           <Card>
             <CardHeader title="Recent activity" />
-            <ol className="space-y-3.5 border-l border-sand-300 ml-1.5">
-              {st.activity.slice(0, 7).map((a) => (
-                <li key={a.id} className="pl-4 relative text-sm"><span className="absolute -left-[4.5px] top-1.5 size-2 rounded-full bg-gold-400" />
-                  <p className="leading-snug">{a.text}</p><p className="text-xs text-muted mt-0.5">{a.time}</p></li>
-              ))}
-            </ol>
+            {st.activity.length === 0 ? (
+              <p className="text-sm text-muted">No activity recorded yet.</p>
+            ) : (
+              <ol className="space-y-3.5 border-l border-sand-300 ml-1.5">
+                {st.activity.slice(0, 7).map((a) => (
+                  <li key={a.id} className="pl-4 relative text-sm"><span className="absolute -left-[4.5px] top-1.5 size-2 rounded-full bg-gold-400" />
+                    <p className="leading-snug">{a.text}</p><p className="text-xs text-muted mt-0.5">{a.time}</p></li>
+                ))}
+              </ol>
+            )}
           </Card>
         </div>
       </div>
-      <p className="text-xs text-faint mt-8 flex items-center gap-1.5"><CalendarDays size={13} />{totalReq} item types tracked across {upcoming.length} upcoming event{upcoming.length === 1 ? '' : 's'}.</p>
+      <p className="text-xs text-faint mt-8 flex items-center gap-1.5"><CalendarDays size={13} />{`${totalReq} item types tracked across ${upcoming.length} upcoming ${upcoming.length === 1 ? 'event' : 'events'}.`}</p>
       {verifyChecklistModal}
     </div>
   )

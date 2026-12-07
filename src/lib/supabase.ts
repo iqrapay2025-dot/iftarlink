@@ -44,6 +44,11 @@ export async function sbSignOut() {
 export async function sbResetPassword(email: string) {
   if (!supabase) return { data: null, error: null }
   return supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-    redirectTo: `${SITE_URL}/signin`,
+    redirectTo: `${SITE_URL}/reset-password`,
   })
+}
+
+export async function sbUpdatePassword(password: string) {
+  if (!supabase) return { data: null, error: { message: 'Authentication service is not configured' } }
+  return supabase.auth.updateUser({ password })
 }

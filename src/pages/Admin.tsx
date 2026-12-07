@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Building2, CheckCircle2, ExternalLink, Flag, Landmark, Lock, Mail, MapPin, Phone, RefreshCw, ShieldCheck, XCircle } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Logo, Modal, PageHeader, SearchInput, Segmented, Stat, StatusBadge, Tabs, Textarea, useToast } from '../components/ui'
 import { fmtDate } from '../lib/data'
 import { Link } from '../lib/router'
 import { supabase } from '../lib/supabase'
-import { checkAccountNameMatch, type VerificationProof } from '../lib/trust'
+import { checkAccountNameMatch, safeHttpUrl, safeImageSrc, type VerificationProof } from '../lib/trust'
 
 type VerificationStatus = 'verified' | 'in_review' | 'unverified'
 
@@ -83,7 +83,9 @@ export function AdminPage() {
   const toast = useToast()
   const [adminKey, setAdminKey] = useState(() => (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(KEY_STORAGE) || '' : ''))
   const [keyInput, setKeyInput] = useState('')
+  const [keyErr, setKeyErr] = useState('')
   const [data, setData] = useState<OverviewResponse | null>(null)
+  const mountedRef = useRef(false)
   const [loading, setLoading] = useState(true)
   const [locked, setLocked] = useState(false)
   const [error, setError] = useState('')
@@ -143,13 +145,19 @@ export function AdminPage() {
   )
 
   useEffect(() => {
+    if (mountedRef.current) return
+    mountedRef.current = true
     void load()
   }, [load])
 
   const unlockWithKey = (e: React.FormEvent) => {
     e.preventDefault()
     const clean = keyInput.trim()
-    if (!clean) return
+    if (!clean) {
+      setKeyErr('Enter your admin access key')
+      return
+    }
+    setKeyErr('')
     if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(KEY_STORAGE, clean)
     setAdminKey(clean)
     void load(clean)
@@ -257,12 +265,13 @@ export function AdminPage() {
             <p className="text-sm text-muted mb-4">
               Sign in with an account listed in <code className="text-xs bg-ivory-50 px-1.5 py-0.5 rounded border border-sand-200">ADMIN_EMAILS</code>, or enter your <code className="text-xs bg-ivory-50 px-1.5 py-0.5 rounded border border-sand-200">ADMIN_ACCESS_KEY</code> below.
             </p>
-            <form onSubmit={unlockWithKey} className="space-y-4">
-              <Field label="Admin access key">
+            <form onSubmit={unlockWithKey} className="space-y-4" noValidate>
+              <Field label="Admin access key" required error={keyErr}>
                 <Input
                   type="password"
                   value={keyInput}
-                  onChange={(e) => setKeyInput(e.target.value)}
+                  invalid={!!keyErr}
+                  onChange={(e) => { setKeyInput(e.target.value); setKeyErr('') }}
                   placeholder="Enter ADMIN_ACCESS_KEY"
                 />
               </Field>
@@ -352,10 +361,13 @@ export function AdminPage() {
                       const hasBank = Boolean(bankName || accountNumber || accountName)
                       const nameMatch = checkAccountNameMatch(org.name, accountName)
                       const vp = org.bank?.verificationProof
-                      const flyerImg =
+                      const safeMapsUrl = safeHttpUrl(vp?.mapsUrl)
+                      const safeProofDoc = safeImageSrc(vp?.proofDoc)
+                      const flyerImg = safeImageSrc(
                         org.bank?.flyerUrl ||
                         (org.bank?.eventFlyers ? Object.values(org.bank.eventFlyers).find(Boolean) : '') ||
-                        ''
+                        '',
+                      )
                       return (
                         <Card key={org.id} className="p-5">
                           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -404,7 +416,7 @@ export function AdminPage() {
                                 )}
                               </div>
 
-                              {(vp?.imamName || vp?.regRef || vp?.mapsUrl || vp?.proofDoc || flyerImg) && (
+                              {(vp?.imamName || vp?.regRef || safeMapsUrl || safeProofDoc || flyerImg) && (
                                 <div className="rounded-xl border border-sand-200 bg-white px-3.5 py-2.5 text-xs text-muted space-y-2">
                                   <p className="font-semibold text-ink flex items-center gap-1.5">
                                     <ShieldCheck className="size-3.5 text-pine-700" /> Verification Evidence &amp; Donation Flyer
@@ -413,18 +425,18 @@ export function AdminPage() {
                                     {vp?.imamName && <span>Lead Officer: <strong className="text-ink">{vp.imamName}</strong>{vp.imamPhone ? ` (${vp.imamPhone})` : ''}</span>}
                                     {vp?.treasurerName && <span>2nd Officer: <strong className="text-ink">{vp.treasurerName}</strong>{vp.treasurerEmail ? ` (${vp.treasurerEmail})` : ''}</span>}
                                     {vp?.regRef && <span>CAC / Ref: <strong className="text-ink">{vp.regRef}</strong></span>}
-                                    {vp?.mapsUrl && (
-                                      <a href={vp.mapsUrl} target="_blank" rel="noreferrer" className="text-pine-700 font-semibold hover:underline inline-flex items-center gap-1">
+                                    {safeMapsUrl && (
+                                      <a href={safeMapsUrl} target="_blank" rel="noreferrer" className="text-pine-700 font-semibold hover:underline inline-flex items-center gap-1">
                                         Google Maps Pin <ExternalLink className="size-3" />
                                       </a>
                                     )}
                                   </div>
-                                  {(vp?.proofDoc || flyerImg) && (
+                                  {(safeProofDoc || flyerImg) && (
                                     <div className="flex flex-wrap gap-3 pt-1">
-                                      {vp?.proofDoc && (
-                                        <a href={vp.proofDoc} target="_blank" rel="noreferrer" className="block rounded-lg border border-sand-200 bg-ivory-50 p-1.5 hover:border-pine-500">
+                                      {safeProofDoc && (
+                                        <a href={safeProofDoc} target="_blank" rel="noreferrer" className="block rounded-lg border border-sand-200 bg-ivory-50 p-1.5 hover:border-pine-500">
                                           <span className="block text-[11px] font-semibold text-ink mb-1">CAC / Letterhead Proof</span>
-                                          <img src={vp.proofDoc} alt="Verification proof" className="h-24 w-36 object-cover rounded" />
+                                          <img src={safeProofDoc} alt="Verification proof" className="h-24 w-36 object-cover rounded" />
                                         </a>
                                       )}
                                       {flyerImg && (
