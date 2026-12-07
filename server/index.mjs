@@ -85,7 +85,7 @@ function checkPermission(req, moduleName, requiredLevel = 'manage') {
   return level === 'manage'
 }
 
-function isPlatformAdmin(req) {
+async function isPlatformAdmin(req) {
   const adminKey = String(process.env.ADMIN_ACCESS_KEY || '').trim()
   if (adminKey && String(req.headers['x-admin-key'] || '') === adminKey) return true
 
@@ -93,7 +93,17 @@ function isPlatformAdmin(req) {
   if (rawEmails) {
     const allowed = rawEmails.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
     const session = getSession(req)
-    return Boolean(session?.email && allowed.includes(session.email.toLowerCase()))
+    if (session?.email && allowed.includes(session.email.toLowerCase())) return true
+    const authHeader = String(req.headers.authorization || '')
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    if (token) {
+      const sb = getSupabaseAdmin()
+      if (sb) {
+        const { data, error } = await sb.auth.getUser(token)
+        if (!error && data?.user?.email && allowed.includes(data.user.email.toLowerCase())) return true
+      }
+    }
+    return false
   }
 
   return !STRICT_AUTH
@@ -359,7 +369,7 @@ const server = http.createServer(async (req, res) => {
 
     // ---------------- Platform Admin APIs ----------------
     if (pathname.startsWith('/api/admin/')) {
-      if (!isPlatformAdmin(req)) {
+      if (!(await isPlatformAdmin(req))) {
         return sendJson(res, 403, { error: 'Admin access required' })
       }
 
@@ -371,8 +381,8 @@ const server = http.createServer(async (req, res) => {
             sb.from('iftar_events').select('id, organisation_id, name, event_date, status, venue, expected_guests').order('event_date', { ascending: false }),
             sb.from('contributions').select('organisation_id'),
           ])
-          if (orgErr) throw orgErr
-          if (evErr) throw evErr
+          if (orgErr) return sendJson(res, 500, { error: orgErr.message, hint: orgErr.hint || undefined })
+          if (evErr) return sendJson(res, 500, { error: evErr.message, hint: evErr.hint || undefined })
 
           const orgMap = new Map()
           const eventCountByOrg = new Map()

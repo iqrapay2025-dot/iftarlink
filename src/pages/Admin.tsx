@@ -3,6 +3,7 @@ import { Building2, CheckCircle2, ExternalLink, Flag, Landmark, Lock, Mail, MapP
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Logo, Modal, PageHeader, SearchInput, Segmented, Stat, StatusBadge, Tabs, Textarea, useToast } from '../components/ui'
 import { fmtDate } from '../lib/data'
 import { Link } from '../lib/router'
+import { supabase } from '../lib/supabase'
 
 type VerificationStatus = 'verified' | 'in_review' | 'unverified'
 
@@ -95,6 +96,11 @@ export function AdminPage() {
       if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
       const key = overrideKey ?? adminKey
       if (key) headers.set('x-admin-key', key)
+      if (supabase && !headers.has('Authorization')) {
+        const { data: sess } = await supabase.auth.getSession()
+        const token = sess?.session?.access_token
+        if (token) headers.set('Authorization', `Bearer ${token}`)
+      }
       return fetch(url, { credentials: 'include', ...init, headers })
     },
     [adminKey],
@@ -111,13 +117,14 @@ export function AdminPage() {
           setData(null)
           return
         }
-        if (!res.ok) {
-          const payload = await res.json().catch(() => null)
-          throw new Error(payload?.error || `Failed to load admin overview (${res.status})`)
-        }
         const contentType = res.headers.get('content-type') || ''
         if (!contentType.toLowerCase().includes('application/json')) {
           throw new Error(`Admin API returned ${contentType || 'an unknown content type'} instead of JSON`)
+        }
+        if (!res.ok) {
+          const payload = await res.json().catch(() => null)
+          const msg = payload?.error || `Failed to load admin overview (${res.status})`
+          throw new Error(payload?.hint ? `${msg} (${payload.hint})` : msg)
         }
         const json = (await res.json()) as OverviewResponse
         setLocked(false)
