@@ -20,6 +20,9 @@ interface AdminOrg {
     bankName?: string
     accountName?: string
     accountNumber?: string
+    bank?: string
+    name?: string
+    number?: string
     instructions?: string
   }
   eventCount: number
@@ -59,6 +62,7 @@ interface OverviewResponse {
   organisations: AdminOrg[]
   reports: AdminReport[]
   events: AdminEvent[]
+  dataSource?: 'supabase' | 'sqlite'
   adminProtected: boolean
 }
 
@@ -110,6 +114,10 @@ export function AdminPage() {
         if (!res.ok) {
           const payload = await res.json().catch(() => null)
           throw new Error(payload?.error || `Failed to load admin overview (${res.status})`)
+        }
+        const contentType = res.headers.get('content-type') || ''
+        if (!contentType.toLowerCase().includes('application/json')) {
+          throw new Error(`Admin API returned ${contentType || 'an unknown content type'} instead of JSON`)
         }
         const json = (await res.json()) as OverviewResponse
         setLocked(false)
@@ -211,6 +219,9 @@ export function AdminPage() {
           <div className="flex items-center gap-3">
             <Link to="/" className="shrink-0"><Logo /></Link>
             <Badge tone="solid">Platform Admin</Badge>
+            {data && (
+              <Badge tone="green">Live &middot; {data.dataSource === 'supabase' ? 'Supabase' : 'Local DB'}</Badge>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>
@@ -267,6 +278,11 @@ export function AdminPage() {
                 Set <code className="text-xs">ADMIN_EMAILS</code> or <code className="text-xs">ADMIN_ACCESS_KEY</code> in <code className="text-xs">.env.local</code> before deploying so only you can access this page.
               </Alert>
             )}
+            {data.dataSource === 'sqlite' && (
+              <Alert tone="info" title="Connected to local database (demo data excluded)">
+                To pull live organisations and events straight from your Supabase project, add <code className="text-xs">SUPABASE_SERVICE_ROLE_KEY</code> to <code className="text-xs">.env.local</code> and restart <code className="text-xs">npm run server</code>.
+              </Alert>
+            )}
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
               <Stat label="Pending review" value={data.stats.pendingReview} sub="Awaiting verification" tone={data.stats.pendingReview > 0 ? 'warn' : undefined} />
@@ -309,13 +325,20 @@ export function AdminPage() {
                 {filteredOrgs.length === 0 ? (
                   <EmptyState
                     icon={<Building2 className="size-6" />}
-                    title="No matching organisations"
-                    desc="Try clearing the search filter or check another verification status tab."
+                    title={statusFilter === 'all' && !query ? 'No live organisations yet' : 'No matching organisations'}
+                    desc={
+                      statusFilter === 'all' && !query
+                        ? 'Real organisations that sign up and submit verification details will appear here automatically.'
+                        : 'Try clearing the search filter or check another verification status tab.'
+                    }
                   />
                 ) : (
                   <div className="grid gap-4">
                     {filteredOrgs.map((org) => {
-                      const hasBank = Boolean(org.bank?.bankName || org.bank?.accountNumber || org.bank?.accountName)
+                      const bankName = org.bank?.bankName || org.bank?.bank || ''
+                      const accountName = org.bank?.accountName || org.bank?.name || ''
+                      const accountNumber = org.bank?.accountNumber || org.bank?.number || ''
+                      const hasBank = Boolean(bankName || accountNumber || accountName)
                       return (
                         <Card key={org.id} className="p-5">
                           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -348,9 +371,9 @@ export function AdminPage() {
                                 </div>
                                 {hasBank ? (
                                   <div className="flex flex-wrap gap-x-4 gap-y-1">
-                                    {org.bank.bankName && <span>Bank: <strong className="text-ink">{org.bank.bankName}</strong></span>}
-                                    {org.bank.accountName && <span>Account Name: <strong className="text-ink">{org.bank.accountName}</strong></span>}
-                                    {org.bank.accountNumber && <span>Account No: <strong className="text-ink">{org.bank.accountNumber}</strong></span>}
+                                    {bankName && <span>Bank: <strong className="text-ink">{bankName}</strong></span>}
+                                    {accountName && <span>Account Name: <strong className="text-ink">{accountName}</strong></span>}
+                                    {accountNumber && <span>Account No: <strong className="text-ink">{accountNumber}</strong></span>}
                                   </div>
                                 ) : (
                                   <span>No bank account submitted yet.</span>

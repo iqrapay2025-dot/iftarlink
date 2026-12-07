@@ -2,9 +2,14 @@ import http from 'node:http'
 import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
 import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
 import { isEmailConfigured, sendCommitteeInviteEmail, sendFinancialNotificationEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
+import { getSupabaseAdmin } from './supabaseAdmin.mjs'
 import { MODULES } from './seed.mjs'
 
-seedIfEmpty()
+if (process.env.IFTARLINK_SEED_DEMO === '1' || process.env.IFTARLINK_DB_PATH) {
+  seedIfEmpty()
+}
+
+const DEMO_ORG_ID = 'org_alhuda'
 
 function getRequestOrigin(req) {
   const host = req.headers['x-forwarded-host'] || req.headers.host
@@ -359,7 +364,105 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (pathname === '/api/admin/overview' && method === 'GET') {
-        const orgRows = db.prepare('SELECT * FROM organisations ORDER BY created_at DESC').all()
+        const sb = getSupabaseAdmin()
+        if (sb) {
+          const [{ data: sbOrgs, error: orgErr }, { data: sbEvents, error: evErr }, { data: sbContribs }] = await Promise.all([
+            sb.from('organisations').select('*').order('created_at', { ascending: false }),
+            sb.from('iftar_events').select('id, organisation_id, name, event_date, status, venue, expected_guests').order('event_date', { ascending: false }),
+            sb.from('contributions').select('organisation_id'),
+          ])
+          if (orgErr) throw orgErr
+          if (evErr) throw evErr
+
+          const orgMap = new Map()
+          const eventCountByOrg = new Map()
+          const pledgeCountByOrg = new Map()
+
+          for (const ev of sbEvents || []) {
+            eventCountByOrg.set(ev.organisation_id, (eventCountByOrg.get(ev.organisation_id) || 0) + 1)
+          }
+          for (const c of sbContribs || []) {
+            pledgeCountByOrg.set(c.organisation_id, (pledgeCountByOrg.get(c.organisation_id) || 0) + 1)
+          }
+
+          const organisations = (sbOrgs || []).map((o) => {
+            orgMap.set(o.id, o)
+            return {
+              id: o.id,
+              name: o.name,
+              slug: o.slug,
+              address: o.address || '',
+              city: o.city || '',
+              country: o.country || '',
+              phone: o.phone || '',
+              email: o.email,
+              verification: o.verification_status || 'in_review',
+              bank: o.bank_details && typeof o.bank_details === 'object' ? o.bank_details : {},
+              eventCount: eventCountByOrg.get(o.id) || 0,
+              pledgeCount: pledgeCountByOrg.get(o.id) || 0,
+              createdAt: o.created_at,
+            }
+          })
+
+          const evMap = new Map()
+          const events = (sbEvents || []).map((e) => {
+            const ownerOrg = orgMap.get(e.organisation_id)
+            const mapped = {
+              id: e.id,
+              name: e.name,
+              date: e.event_date,
+              status: e.status,
+              venue: e.venue,
+              expected: e.expected_guests,
+              org_name: ownerOrg?.name || null,
+              org_verification: ownerOrg?.verification_status || null,
+            }
+            evMap.set(e.id, mapped)
+            return mapped
+          })
+
+          const rawReports = db
+            .prepare(
+              `SELECT r.id, r.event_id, r.reason, r.detail, r.created_at, e.org_id AS local_org_id
+               FROM page_reports r
+               LEFT JOIN iftar_events e ON e.id = r.event_id
+               WHERE COALESCE(e.org_id, '') != ?
+               ORDER BY r.created_at DESC`,
+            )
+            .all(DEMO_ORG_ID)
+
+          const reports = rawReports.map((r) => {
+            const sbEv = evMap.get(r.event_id)
+            return {
+              id: r.id,
+              event_id: r.event_id,
+              reason: r.reason,
+              detail: r.detail,
+              created_at: r.created_at,
+              event_name: sbEv?.name || null,
+              event_status: sbEv?.status || null,
+              org_name: sbEv?.org_name || null,
+            }
+          })
+
+          const stats = {
+            pendingReview: organisations.filter((o) => o.verification === 'in_review').length,
+            verifiedOrgs: organisations.filter((o) => o.verification === 'verified').length,
+            publishedEvents: events.filter((e) => e.status === 'published').length,
+            openReports: reports.length,
+          }
+
+          return sendJson(res, 200, {
+            stats,
+            organisations,
+            reports,
+            events,
+            dataSource: 'supabase',
+            adminProtected: Boolean(process.env.ADMIN_EMAILS || process.env.ADMIN_ACCESS_KEY),
+          })
+        }
+
+        const orgRows = db.prepare('SELECT * FROM organisations WHERE id != ? ORDER BY created_at DESC').all(DEMO_ORG_ID)
         const organisations = orgRows.map((o) => {
           const evCount = db.prepare('SELECT COUNT(*) AS count FROM iftar_events WHERE org_id = ?').get(o.id)?.count || 0
           const pledgeCount = db.prepare('SELECT COUNT(*) AS count FROM contributions WHERE org_id = ?').get(o.id)?.count || 0
@@ -381,7 +484,7 @@ const server = http.createServer(async (req, res) => {
             verification: o.verification,
             bank,
             eventCount: evCount,
-            pledgeCount,
+            pledgeCount: pledgeCount,
             createdAt: o.created_at,
           }
         })
@@ -392,18 +495,20 @@ const server = http.createServer(async (req, res) => {
              FROM page_reports r
              LEFT JOIN iftar_events e ON e.id = r.event_id
              LEFT JOIN organisations o ON o.id = e.org_id
+             WHERE COALESCE(e.org_id, '') != ?
              ORDER BY r.created_at DESC`,
           )
-          .all()
+          .all(DEMO_ORG_ID)
 
         const events = db
           .prepare(
             `SELECT e.id, e.name, e.date, e.status, e.venue, e.expected, o.name AS org_name, o.verification AS org_verification
              FROM iftar_events e
              LEFT JOIN organisations o ON o.id = e.org_id
+             WHERE e.org_id != ?
              ORDER BY e.date DESC`,
           )
-          .all()
+          .all(DEMO_ORG_ID)
 
         const stats = {
           pendingReview: organisations.filter((o) => o.verification === 'in_review').length,
@@ -417,6 +522,7 @@ const server = http.createServer(async (req, res) => {
           organisations,
           reports,
           events,
+          dataSource: 'sqlite',
           adminProtected: Boolean(process.env.ADMIN_EMAILS || process.env.ADMIN_ACCESS_KEY),
         })
       }
@@ -428,11 +534,42 @@ const server = http.createServer(async (req, res) => {
         if (!['verified', 'unverified', 'in_review'].includes(nextStatus)) {
           return sendJson(res, 400, { error: 'Status must be verified, unverified, or in_review' })
         }
+        const reason = String(b.reason || '').trim()
+        const sb = getSupabaseAdmin()
+
+        if (sb) {
+          const { data: cur, error: fetchErr } = await sb
+            .from('organisations')
+            .select('id, name, email')
+            .eq('id', targetOrgId)
+            .maybeSingle()
+          if (fetchErr) throw fetchErr
+          if (!cur) return sendJson(res, 404, { error: 'Organisation not found' })
+
+          const { error: updErr } = await sb
+            .from('organisations')
+            .update({ verification_status: nextStatus })
+            .eq('id', targetOrgId)
+          if (updErr) throw updErr
+
+          let emailSent = false
+          if (nextStatus === 'verified' || nextStatus === 'unverified') {
+            const emailRes = await sendVerificationDecisionEmail({
+              toEmail: cur.email,
+              orgName: cur.name,
+              decision: nextStatus,
+              reason,
+              appUrl: String(b.appUrl || getRequestOrigin(req)),
+            })
+            emailSent = emailRes.sent
+          }
+          return sendJson(res, 200, { ok: true, id: targetOrgId, verification: nextStatus, emailSent })
+        }
+
         const cur = db.prepare('SELECT id, name, email FROM organisations WHERE id = ?').get(targetOrgId)
         if (!cur) return sendJson(res, 404, { error: 'Organisation not found' })
 
         db.prepare('UPDATE organisations SET verification = ? WHERE id = ?').run(nextStatus, targetOrgId)
-        const reason = String(b.reason || '').trim()
         appendActivity(
           targetOrgId,
           nextStatus === 'verified'
@@ -460,6 +597,19 @@ const server = http.createServer(async (req, res) => {
 
       if ((m = pathname.match(/^\/api\/admin\/events\/([^/]+)\/unpublish$/)) && method === 'POST') {
         const eventId = decodeURIComponent(m[1])
+        const sb = getSupabaseAdmin()
+        if (sb) {
+          const { data: updated, error: updErr } = await sb
+            .from('iftar_events')
+            .update({ status: 'draft' })
+            .eq('id', eventId)
+            .select('id')
+            .maybeSingle()
+          if (updErr) throw updErr
+          if (!updated) return sendJson(res, 404, { error: 'Event not found' })
+          return sendJson(res, 200, { ok: true, id: eventId })
+        }
+
         const cur = db.prepare('SELECT id, org_id, name FROM iftar_events WHERE id = ?').get(eventId)
         if (!cur) return sendJson(res, 404, { error: 'Event not found' })
         db.prepare(`UPDATE iftar_events SET status = 'draft' WHERE id = ?`).run(eventId)
