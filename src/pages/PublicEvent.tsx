@@ -75,7 +75,7 @@ function VolunteerSheet({ eventId, onClose }: { eventId: string; onClose: () => 
       </div>
       <div><p className="text-sm font-semibold mb-2">Roles <span className="text-clay-600">*</span></p>
         <div className="space-y-2.5">{roles.map((r) => { const fl = st.roleFill(r.id); const on = f.roles.includes(r.id); return (
-          <label key={r.id} className={cn('flex gap-3 rounded-[12px] border p-3.5 cursor-pointer transition-colors', on ? 'border-pine-700 bg-pine-50' : 'border-sand-300 hover:border-pine-500')}>
+          <label key={r.id} className={cn('flex gap-3 rounded-md border p-3.5 cursor-pointer transition-colors', on ? 'border-pine-700 bg-pine-50' : 'border-sand-300 hover:border-pine-500')}>
             <input type="checkbox" className="mt-1 accent-[#135a40]" checked={on} onChange={() => setF({ ...f, roles: on ? f.roles.filter((x) => x !== r.id) : [...f.roles, r.id] })} />
             <span className="text-sm"><b>{r.name}</b> <span className="text-muted">· {r.shift}</span><span className="block text-[13px] text-muted mt-0.5">{r.desc}</span><span className={cn('inline-block mt-1 text-xs font-semibold', fl.gap ? 'text-gold-700' : 'text-pine-700')}>{fl.gap ? `${fl.gap} places open` : 'Full, join the waiting list'}</span></span></label>) })}</div>
         {err.roles && <p className="text-[13px] text-clay-600 mt-1.5" role="alert">{err.roles}</p>}</div>
@@ -140,7 +140,7 @@ export function PublicEvent({ id }: { id: string }) {
           <li className="flex gap-2.5"><Users size={18} className="text-gold-400 mt-0.5 shrink-0" />About {e.expected} guests expected</li>
         </ul>
       </div></div>
-      <div className="max-w-2xl mx-auto px-4 -mt-0 py-6 space-y-6">
+      <div className="max-w-2xl mx-auto px-4 mt-0 py-6 space-y-6">
         {closed ? <Alert tone="warn" title="Contributions are closed">{e.status === 'completed' ? 'This iftar has taken place. JazakAllahu khayran to everyone who helped.' : `The contribution deadline was ${fmtDate(e.deadline)}. Please call the organisers if you would still like to help.`}</Alert> : null}
         <section className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
           <p className="text-[15px] leading-relaxed">{st.org.name || 'This organisation'} coordinates free community iftar meals for worshippers and neighbours. Your support with food, supplies, or volunteering helps keep every night organised.</p>

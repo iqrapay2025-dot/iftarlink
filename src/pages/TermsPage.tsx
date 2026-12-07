@@ -119,7 +119,7 @@ export function TermsPage() {
         <Button variant="gold" size="lg" to="/signup">
           Create your account
         </Button>
-        <Button size="lg" to="/trust" className="!bg-transparent border border-white/30 hover:!bg-white/10">
+        <Button size="lg" to="/trust" className="bg-transparent! border border-white/30 hover:bg-white/10!">
           Trust &amp; privacy principles
         </Button>
       </PageHero>

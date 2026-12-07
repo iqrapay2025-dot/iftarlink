@@ -376,8 +376,8 @@ export function Onboarding() {
               {invites.map((inv, i) => (
                 <div key={i} className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_200px_auto] gap-2 items-end">
                   <Field label={i === 0 ? 'Email address' : ' '} required><Input type="email" value={inv.email} placeholder="committee@example.com" onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} /></Field>
-                  <Field label={i === 0 ? 'Role' : ' '} required className="col-span-2 sm:col-span-1 order-3 sm:order-none"><Select value={inv.roleId} onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, roleId: e.target.value } : x)))}>{roles.filter((r) => r.id !== 'owner').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
-                  <Button variant="ghost" aria-label="Remove invite" onClick={() => setInvites(invites.filter((_, j) => j !== i))} className="!px-2.5 h-11"><Trash2 size={17} /></Button>
+                  <Field label={i === 0 ? 'Role' : ' '} required className="col-span-2 sm:col-span-1 order-3 sm:order-0"><Select value={inv.roleId} onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, roleId: e.target.value } : x)))}>{roles.filter((r) => r.id !== 'owner').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
+                  <Button variant="ghost" aria-label="Remove invite" onClick={() => setInvites(invites.filter((_, j) => j !== i))} className="px-2.5! h-11"><Trash2 size={17} /></Button>
                 </div>
               ))}
               <Button variant="secondary" size="sm" onClick={() => setInvites([...invites, { email: '', roleId: 'member' }])}><Plus size={15} />Add another person</Button>

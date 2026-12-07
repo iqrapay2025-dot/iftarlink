@@ -86,7 +86,7 @@ export function TaskCard({ t }: { t: Task }) {
   }
   const done = t.status === 'delivered' || t.status === 'cancelled'
   return (
-    <Card className={cn('!p-4', t.status === 'cancelled' && 'opacity-60')}>
+    <Card className={cn('p-4!', t.status === 'cancelled' && 'opacity-60')}>
       <div className="flex flex-wrap justify-between gap-2 sm:gap-3 items-start">
         <div className="min-w-0 flex-1"><p className="font-semibold">{t.items}</p><p className="text-[13px] text-muted">{st.eventName(t.eventId)} · needed {fmtDate(t.due.slice(0, 10))}, {t.due.slice(11)}</p></div>
         <div className="flex flex-wrap items-center gap-1 shrink-0">{isLate(t) && <Badge tone="red">Late</Badge>}<StatusBadge status={t.status} />

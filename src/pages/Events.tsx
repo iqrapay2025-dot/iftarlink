@@ -31,7 +31,7 @@ export function CalendarView({ events, initial = '2027-03', programmeStart }: { 
           const evs = iso ? events.filter((e) => e.date === iso) : []
           const rd = iso ? dayOf(iso) : 0
           return (
-            <div key={i} className={cn('min-h-[72px] sm:min-h-[96px] border-b border-r border-sand-200 p-1 sm:p-1.5 [&:nth-child(7n)]:border-r-0', !iso && 'bg-ivory-50', iso === TODAY && 'bg-gold-50')}>
+            <div key={i} className={cn('min-h-18 sm:min-h-24 border-b border-r border-sand-200 p-1 sm:p-1.5 nth-[7n]:border-r-0', !iso && 'bg-ivory-50', iso === TODAY && 'bg-gold-50')}>
               {iso && <div className="flex justify-between items-start"><span className={cn('text-xs font-semibold', iso === TODAY ? 'bg-pine-800 text-white rounded-full size-5 inline-flex items-center justify-center' : 'text-muted')}>{d}</span>{rd >= 1 && rd <= 30 && <span className="hidden sm:block text-[10px] text-faint">R{rd}</span>}</div>}
               {evs.map((e) => (
                 <Link key={e.id} to={`/app/events/${e.id}`} className={cn('mt-1 block rounded px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-semibold truncate', e.status === 'completed' ? 'bg-ivory-200 text-muted' : e.status === 'draft' ? 'border border-dashed border-pine-500 text-pine-700' : 'bg-pine-800 text-white')}>
@@ -48,11 +48,30 @@ export function CalendarView({ events, initial = '2027-03', programmeStart }: { 
 }
 
 /* ---------- Event form ---------- */
-export function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode: 'create' | 'edit' | 'duplicate'; onDone: (id: string) => void; onCancel: () => void }) {
+export function midDate(start: string, end: string) {
+  if (!start) return ''
+  if (!end || end <= start) return addDays(start, 14)
+  const days = Math.round((new Date(end + 'T12:00:00Z').getTime() - new Date(start + 'T12:00:00Z').getTime()) / 864e5)
+  return addDays(start, Math.floor(days / 2))
+}
+
+function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode: 'create' | 'edit' | 'duplicate'; onDone: (id: string) => void; onCancel: () => void }) {
   const st = useStore(); const toast = useToast()
   const dup = mode === 'duplicate'
   const defaultContact = [st.currentUser?.name || st.org.name, st.org.phone].filter(Boolean).join(' · ')
   const defaultProgId = event?.programmeId || st.programmes[0]?.id || ''
+  const initialProg = st.programmes.find((p) => p.id === defaultProgId) ?? st.programmes[0]
+  const initialMid = initialProg ? midDate(initialProg.start, initialProg.end) : ''
+  const initialEnd = initialProg?.end || ''
+  const existingDeadline = dup ? '' : event?.deadline ?? ''
+  const initialMode: 'open' | 'mid' | 'end' | 'custom' = !existingDeadline
+    ? 'open'
+    : initialMid && existingDeadline === initialMid
+      ? 'mid'
+      : initialEnd && existingDeadline === initialEnd
+        ? 'end'
+        : 'custom'
+  const [deadlineMode, setDeadlineMode] = useState<'open' | 'mid' | 'end' | 'custom'>(initialMode)
   const [f, setF] = useState({
     programmeId: defaultProgId,
     name: dup ? `${event!.name} (copy)` : event?.name ?? '',
@@ -72,20 +91,23 @@ export function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEven
   const pledgeCount = mode === 'edit' && event ? st.contributions.filter((c) => c.eventId === event.id && c.status !== 'withdrawn').length : 0
   const dateChanged = mode === 'edit' && event && f.date !== event.date
   const selectedProg = st.programmes.find((p) => p.id === (f.programmeId || defaultProgId)) ?? st.programmes[0]
+  const midVal = selectedProg ? midDate(selectedProg.start, selectedProg.end) : ''
+  const endVal = selectedProg?.end || ''
   const save = () => {
     const n: Record<string, string> = {}
     if (!selectedProg && mode !== 'edit') n.programme = 'Create a Ramadan programme first before adding events'
     if (!f.name.trim()) n.name = 'Give the event a name, e.g. Iftar · Day 14'
     if (!f.date) n.date = 'Choose the date of the iftar'
     if (!(Number(f.expected) > 0)) n.expected = 'Enter an estimate of how many people to expect'
-    if (f.deadline && f.date && f.deadline > f.date) n.deadline = 'The deadline should be on or before the event date'
+    if (deadlineMode === 'custom' && !f.deadline) n.deadline = 'Choose a custom deadline date or select another option'
     setErr(n)
     if (Object.keys(n).length) return
     if (dateChanged && pledgeCount > 0 && !confirmDate) return setConfirmDate(true)
     doSave()
   }
   const doSave = () => {
-    const base = { name: f.name.trim(), date: f.date, time: f.time.trim(), venue: f.venue.trim(), expected: Number(f.expected), deadline: f.deadline, contact: f.contact.trim(), notes: f.notes, status: (f.publish ? 'published' : 'draft') as IftarEvent['status'] }
+    const resolvedDeadline = deadlineMode === 'open' ? '' : deadlineMode === 'mid' ? midVal : deadlineMode === 'end' ? endVal : f.deadline
+    const base = { name: f.name.trim(), date: f.date, time: f.time.trim(), venue: f.venue.trim(), expected: Number(f.expected), deadline: resolvedDeadline, contact: f.contact.trim(), notes: f.notes, status: (f.publish ? 'published' : 'draft') as IftarEvent['status'] }
     if (mode === 'edit' && event) { const a = st.updateEvent(event.id, base); toast(a ? `Event updated. ${a} pledges flagged for review.` : 'Event updated'); onDone(event.id) }
     else {
       const startRef = selectedProg?.start || f.date
@@ -118,13 +140,36 @@ export function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEven
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Venue" required hint="Shown publicly only if the event is public."><Input value={f.venue} placeholder="e.g. Main courtyard" onChange={(e) => setF((prev) => ({ ...prev, venue: e.target.value }))} /></Field>
-        <Field label="Contribution deadline" hideOptional error={err.deadline} hint="After this, the public page asks people to contact you."><Input type="date" value={f.deadline} invalid={!!err.deadline} onChange={(e) => setF((prev) => ({ ...prev, deadline: e.target.value }))} /></Field>
+        <Field label="Contribution deadline" hideOptional error={err.deadline} hint="Leave open until Ramadan ends, pick mid/end of Ramadan, or set a custom date.">
+          <Select
+            value={deadlineMode}
+            onChange={(e) => {
+              const next = e.target.value as 'open' | 'mid' | 'end' | 'custom'
+              setDeadlineMode(next)
+              setErr((prev) => ({ ...prev, deadline: '' }))
+            }}
+          >
+            <option value="open">Open until end of Ramadan (no cutoff)</option>
+            <option value="mid">Middle of Ramadan{midVal ? ` (${fmtDate(midVal)})` : ''}</option>
+            <option value="end">End of Ramadan{endVal ? ` (${fmtDate(endVal)})` : ''}</option>
+            <option value="custom">Custom deadline date</option>
+          </Select>
+          {deadlineMode === 'custom' && (
+            <Input
+              type="date"
+              className="mt-2"
+              value={f.deadline}
+              invalid={!!err.deadline}
+              onChange={(e) => setF((prev) => ({ ...prev, deadline: e.target.value }))}
+            />
+          )}
+        </Field>
       </div>
       <Field label="Organiser contact on the public page" required hint="The official person or number contributors should call."><Input value={f.contact} placeholder="e.g. Coordinator name · +234 80x xxx xxxx" onChange={(e) => setF((prev) => ({ ...prev, contact: e.target.value }))} /></Field>
       <Field label="Notes" hideOptional hint="Internal notes are never shown publicly."><Textarea value={f.notes} placeholder="Optional internal planning notes for the committee" onChange={(e) => setF((prev) => ({ ...prev, notes: e.target.value }))} /></Field>
       <Toggle checked={f.publish} onChange={(v) => setF((prev) => ({ ...prev, publish: v }))} label="Make this event public" desc="Publishes a shareable page. You can switch it back to private at any time." />
       {dup && (
-        <div className="rounded-[12px] bg-ivory-50 border border-sand-200 p-4 space-y-2.5"><p className="text-sm font-semibold">Copy from “{event!.name}”</p>
+        <div className="rounded-md bg-ivory-50 border border-sand-200 p-4 space-y-2.5"><p className="text-sm font-semibold">Copy from “{event!.name}”</p>
           <Checkbox checked={f.copyReq} onChange={(v) => setF((prev) => ({ ...prev, copyReq: v }))} label="Food and supply requirements (pledges are never copied)" />
           <Checkbox checked={f.copyRoles} onChange={(v) => setF((prev) => ({ ...prev, copyRoles: v }))} label="Volunteer roles and headcounts" /></div>
       )}
@@ -223,7 +268,7 @@ export function EventDetail({ id }: { id: string }) {
           <div className="lg:col-span-2 space-y-6">
             <div className="grid sm:grid-cols-3 gap-4">
               {[['Items pledged', Math.round(s.covered * 100) + '%', `${s.openItems} items still needed`], ['Items received', Math.round(s.received * 100) + '%', 'of required quantities'], ['Volunteers', `${v.confirmed}/${v.needed}`, `${v.pending} awaiting confirmation`]].map(([l, val, sub]) => (
-                <Card key={l} className="!p-4"><p className="text-[13px] font-medium text-muted">{l}</p><p className="font-display text-3xl font-semibold text-pine-900 mt-1">{val}</p><p className="text-[13px] text-muted mt-1">{sub}</p></Card>
+                <Card key={l} className="p-4!"><p className="text-[13px] font-medium text-muted">{l}</p><p className="font-display text-3xl font-semibold text-pine-900 mt-1">{val}</p><p className="text-[13px] text-muted mt-1">{sub}</p></Card>
               ))}
             </div>
             <Card><CardHeader title="Still needed" desc="Items with a gap between required and pledged." action={<Button size="sm" variant="ghost" onClick={() => setTab('requirements')}>All requirements</Button>} />
@@ -235,7 +280,7 @@ export function EventDetail({ id }: { id: string }) {
           </div>
           <Card className="h-fit"><CardHeader title="Event details" />
             <dl className="space-y-3.5 text-sm">
-              {[[Clock, 'Serving time', e.time], [MapPin, 'Venue', e.venue], [Users, 'Expected guests', String(e.expected)], [CalendarDays, 'Contribution deadline', e.deadline ? fmtDate(e.deadline) : 'None set'], [Link2, 'Organiser contact', e.contact]].map(([Ic, k, val]) => {
+              {[[Clock, 'Serving time', e.time], [MapPin, 'Venue', e.venue], [Users, 'Expected guests', String(e.expected)], [CalendarDays, 'Contribution deadline', e.deadline ? fmtDate(e.deadline) : 'Open until end of Ramadan'], [Link2, 'Organiser contact', e.contact]].map(([Ic, k, val]) => {
                 const I = Ic as typeof Clock
                 return <div key={k as string} className="flex gap-3"><I size={16} className="text-pine-700 mt-0.5 shrink-0" /><div><dt className="text-xs text-muted">{k as string}</dt><dd className="font-medium">{val as string}</dd></div></div>
               })}

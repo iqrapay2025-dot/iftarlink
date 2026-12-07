@@ -106,7 +106,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
       </button>
       {notif && (<>
         <div className="fixed inset-0 z-20" onClick={() => setNotif(false)} />
-        <div className={cn('absolute right-0 mt-2 z-30 bg-white text-ink border border-sand-200 rounded-[12px] shadow-pop anim-pop origin-top-right', mobile ? 'w-[min(calc(100vw-2rem),20rem)]' : 'w-80')}>
+        <div className={cn('absolute right-0 mt-2 z-30 bg-white text-ink border border-sand-200 rounded-md shadow-pop anim-pop origin-top-right', mobile ? 'w-[min(calc(100vw-2rem),20rem)]' : 'w-80')}>
           <p className="px-4 py-3 font-bold border-b border-sand-200">Recent activity</p>
           <ul className="max-h-80 overflow-y-auto no-scrollbar divide-y divide-sand-200">{activity.slice(0, 5).map((a) => <li key={a.id} className="px-4 py-2.5 text-sm hover:bg-ivory-50"><p className="leading-snug">{a.text}</p><p className="text-xs text-muted mt-0.5">{a.time}</p></li>)}</ul>
         </div></>)}
@@ -160,7 +160,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
             {userMenu}
           </div>
         </div>
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-12 max-w-[1280px] w-full mx-auto"><div key={path} className="anim-page">{children}</div></main>
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-12 max-w-7xl w-full mx-auto"><div key={path} className="anim-page">{children}</div></main>
       </div>
 
       {/* mobile bottom nav */}

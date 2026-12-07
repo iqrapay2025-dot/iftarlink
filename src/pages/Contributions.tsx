@@ -84,7 +84,7 @@ export function PledgeModal({ req, onClose }: { req: Requirement; onClose: () =>
   return (
     <Modal open onClose={onClose} title="Record a pledge" desc={`${req.item} · ${st.eventName(req.eventId)}`}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit}>Record pledge</Button></>}>
-      <div className="rounded-[12px] bg-ivory-100 border border-sand-200 px-4 py-3 text-sm flex justify-between items-center"><span>Still needed</span><b className="tabular-nums text-pine-900">{fmt(s.stillNeeded)} {req.unit}</b></div>
+      <div className="rounded-md bg-ivory-100 border border-sand-200 px-4 py-3 text-sm flex justify-between items-center"><span>Still needed</span><b className="tabular-nums text-pine-900">{fmt(s.stillNeeded)} {req.unit}</b></div>
       <Field label="Contributor name" required error={err.who} hint="Private. Never shown on public pages."><Input value={f.who} invalid={!!err.who} placeholder="e.g. Alhaji Musa Adeleke" onChange={(e) => setF({ ...f, who: e.target.value })} /></Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label={`Quantity (${req.unit})`} required error={err.qty}><Input type="number" min={1} inputMode="numeric" value={f.qty} invalid={!!err.qty} placeholder="e.g. 10" onChange={(e) => setF({ ...f, qty: e.target.value })} /></Field>
@@ -97,7 +97,7 @@ export function PledgeModal({ req, onClose }: { req: Requirement; onClose: () =>
         </Select>
       </Field>
       {q > s.stillNeeded && <Alert tone="warn" title="This goes beyond the remaining need">{q - s.stillNeeded > 0 && `It exceeds what is still needed by ${fmt(q - s.stillNeeded)} ${req.unit}. It will be accepted and flagged as surplus, so you can decide how to use it.`}</Alert>}
-      <div className="rounded-[12px] bg-ivory-50 border border-sand-200 p-4 space-y-3">
+      <div className="rounded-md bg-ivory-50 border border-sand-200 p-4 space-y-3">
         <Checkbox checked={f.confirmed || f.received} onChange={(v) => setF({ ...f, confirmed: v, received: v ? f.received : false })} label="Confirm this pledge now" />
         <Checkbox checked={f.received} onChange={(v) => setF({ ...f, received: v, confirmed: v ? true : f.confirmed })} label="Items have already arrived: record as received" />
       </div>
@@ -124,7 +124,7 @@ export function ReceiptModal({ c, onClose }: { c: Contribution; onClose: () => v
     <Modal open onClose={onClose} title="Record items received" desc={`${r.item} · ${st.eventName(c.eventId)}`}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit}><PackageCheck size={16} />Record receipt</Button></>}>
       <div className="grid grid-cols-3 gap-2.5 text-center text-sm">
-        {[['Pledged', c.qty], ['Received so far', c.received], ['Still to come', owed]].map(([l, v]) => <div key={l as string} className="rounded-[12px] bg-ivory-50 border border-sand-200 p-3"><p className="text-xs text-muted">{l}</p><p className="font-display text-xl font-semibold mt-0.5">{fmt(v as number)}</p></div>)}
+        {[['Pledged', c.qty], ['Received so far', c.received], ['Still to come', owed]].map(([l, v]) => <div key={l as string} className="rounded-md bg-ivory-50 border border-sand-200 p-3"><p className="text-xs text-muted">{l}</p><p className="font-display text-xl font-semibold mt-0.5">{fmt(v as number)}</p></div>)}
       </div>
       <div className="space-y-2">
         <Field label={`Quantity received now (${r.unit})`} required error={err}>
@@ -279,7 +279,7 @@ export function ContributionsTable({ eventId }: { eventId?: string }) {
               </>
             }>
             <div className="flex flex-wrap gap-2"><StatusBadge status={openFresh.status} />{!inactive && <StatusBadge status={receiptStatus(openFresh)} />}</div>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm rounded-[12px] bg-ivory-50 border border-sand-200 p-4">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm rounded-md bg-ivory-50 border border-sand-200 p-4">
               {[['Item', `${fmt(openFresh.qty)} ${r.unit} of ${r.item}`], ['Received', `${fmt(openFresh.received)} ${r.unit}`], ['Event', st.eventName(openFresh.eventId)], ['Created', fmtDate(openFresh.created)], ['Delivery', openFresh.delivery], ['Public acknowledgement', openFresh.anonymous ? 'Opted in' : 'No (private)']].map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="font-medium mt-0.5">{v}</dd></div>)}
             </dl>
             {openFresh.note && <Alert tone="warn">{openFresh.note}</Alert>}
@@ -319,7 +319,7 @@ function FinancialModal({ onClose }: { onClose: () => void }) {
         <p className="text-sm font-semibold mb-2">Has this money actually been received?</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup">
           {[['received', 'Received', 'It is in the account or in hand'], ['expected', 'Expected', 'Promised, not yet received']].map(([v, t, d]) => (
-            <button key={v} type="button" role="radio" aria-checked={f.status === v} onClick={() => setF({ ...f, status: v as 'received' })} className={cn('text-left rounded-[12px] border p-3.5 transition', f.status === v ? 'border-pine-700 bg-pine-50 ring-1 ring-pine-700' : 'border-sand-300 hover:border-pine-500')}>
+            <button key={v} type="button" role="radio" aria-checked={f.status === v} onClick={() => setF({ ...f, status: v as 'received' })} className={cn('text-left rounded-md border p-3.5 transition', f.status === v ? 'border-pine-700 bg-pine-50 ring-1 ring-pine-700' : 'border-sand-300 hover:border-pine-500')}>
               <span className="block text-sm font-semibold">{t}</span><span className="text-[13px] text-muted">{d}</span></button>
           ))}
         </div>
@@ -409,7 +409,7 @@ export function ContributionsPage() {
               <Card><EmptyState title="No iftar events yet" desc="Create an event before listing the food and supplies it needs." action={<Button to="/app/events/new">Create first event</Button>} /></Card>
             ) : (
               <>
-                <Card className="!p-4 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <Card className="p-4! mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
                     <div className="flex items-center gap-2.5 shrink-0">
                       <span className="size-9 rounded-lg bg-pine-50 text-pine-700 flex items-center justify-center"><CalendarDays size={17} /></span>

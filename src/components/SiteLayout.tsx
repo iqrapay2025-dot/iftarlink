@@ -33,8 +33,8 @@ export function SiteNav({ path }: { path: string }) {
   return (
     <>
       {ex.mounted && <div className={cn('lg:hidden fixed inset-0 z-40 bg-pine-950/60 backdrop-blur-sm', ex.closing ? 'anim-fade-out' : 'anim-fade')} onClick={() => setOpen(false)} aria-hidden />}
-      <div className={cn('fixed inset-x-0 z-50 px-2 sm:px-6 lg:px-10 pointer-events-none transition-[top] duration-300', scrolled || open ? 'top-2 sm:top-3' : 'top-4 sm:top-9 lg:top-[52px]')}>
-        <div className="max-w-[1180px] mx-auto px-2 sm:px-5">
+      <div className={cn('fixed inset-x-0 z-50 px-2 sm:px-6 lg:px-10 pointer-events-none transition-[top] duration-300', scrolled || open ? 'top-2 sm:top-3' : 'top-4 sm:top-9 lg:top-13')}>
+        <div className="max-w-295 mx-auto px-2 sm:px-5">
           <header className={cn(
             'pointer-events-auto border transition-[background-color,border-color,box-shadow,border-radius] duration-300',
             open
@@ -62,7 +62,7 @@ export function SiteNav({ path }: { path: string }) {
                 {top.map(([to, l]) => <NavLink key={to} to={to} path={path} className={cls}>{l}</NavLink>)}
               </nav>
               <div className="hidden lg:flex items-center gap-2 shrink-0">
-                <Button to="/signin" size="sm" className="!bg-transparent border border-white/30 text-white hover:!bg-white/10">Sign in</Button>
+                <Button to="/signin" size="sm" className="bg-transparent! border border-white/30 text-white hover:bg-white/10!">Sign in</Button>
                 <Button to="/signup" variant="gold" size="sm">Get started<ArrowUpRight size={14} /></Button>
               </div>
               <button className="lg:hidden size-10 inline-flex items-center justify-center text-white rounded-full bg-white/10 border border-white/15 hover:bg-white/15 active:scale-95" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -86,7 +86,7 @@ export function SiteNav({ path }: { path: string }) {
                       className={(a) => cn('flex items-center justify-between px-3 py-3 rounded-xl text-[15px] font-semibold hover:bg-white/10 active:bg-white/15 transition-all duration-300', a && 'bg-white/10', open ? 'translate-x-0 opacity-100' : '-translate-x-4 opacity-0')}>{l}<ArrowUpRight size={15} className="text-white/40" /></NavLink>
                   ))}
                   <div className="grid grid-cols-2 gap-2.5 pt-4 mt-3 border-t border-white/10">
-                    <Button to="/signin" className="w-full !bg-transparent border border-white/30 text-white hover:!bg-white/10">Sign in</Button>
+                    <Button to="/signin" className="w-full bg-transparent! border border-white/30 text-white hover:bg-white/10!">Sign in</Button>
                     <Button to="/signup" variant="gold" className="w-full">Get started</Button>
                   </div>
                 </div>
@@ -120,7 +120,7 @@ export function SiteLayout({ path, children }: { path: string; children: ReactNo
   return (
     <div className="bg-ivory-100 min-h-screen p-2 sm:p-6 lg:p-10">
       <SiteNav path={path} />
-      <div className="max-w-[1180px] mx-auto rounded-xl overflow-hidden bg-white shadow-pop">{children}<SiteFooter /></div>
+      <div className="max-w-295 mx-auto rounded-xl overflow-hidden bg-white shadow-pop">{children}<SiteFooter /></div>
     </div>
   )
 }

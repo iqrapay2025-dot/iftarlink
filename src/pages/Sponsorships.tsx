@@ -62,7 +62,7 @@ function NewSponsorship({ onClose }: { onClose: () => void }) {
         <Field label="Qty per event" required error={err.qty}><Input type="number" min={1} inputMode="numeric" value={f.qty} invalid={!!err.qty} placeholder="e.g. 100" onChange={(e) => setF({ ...f, qty: e.target.value })} /></Field>
         <Field label="Unit" required><Input value={f.unit} placeholder="e.g. bottles" onChange={(e) => setF({ ...f, unit: e.target.value })} /></Field>
       </div>
-      <div className="rounded-[12px] bg-ivory-50 border border-sand-200 p-3.5">
+      <div className="rounded-md bg-ivory-50 border border-sand-200 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5"><p className="text-sm font-semibold">Days covered <span className="text-clay-600">*</span></p>
           <div className="flex gap-1.5"><Button size="sm" variant="secondary" onClick={() => setDays(new Set(up.map((e) => e.id)))}>All upcoming</Button><Button size="sm" variant="ghost" onClick={() => setDays(new Set())}>Clear</Button></div></div>
         <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
@@ -93,7 +93,7 @@ function DeliveryModal({ sp, batch, onClose }: { sp: Sponsorship; batch: string;
   return (
     <Modal open onClose={onClose} title="Record delivery" desc={`${sp.sponsor} · ${sp.item}`}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit}>Save delivery</Button></>}>
-      <div className="rounded-[12px] bg-ivory-50 border border-sand-200 p-3.5 text-sm"><p className="font-semibold">Expected {fmtDate(batch)}: {fmt(exp)} {sp.unit}</p><p className="text-muted mt-0.5">Covers {es.map((e) => st.eventName(e.eventId).replace('Iftar · ', '')).join(', ')}</p></div>
+      <div className="rounded-md bg-ivory-50 border border-sand-200 p-3.5 text-sm"><p className="font-semibold">Expected {fmtDate(batch)}: {fmt(exp)} {sp.unit}</p><p className="text-muted mt-0.5">Covers {es.map((e) => st.eventName(e.eventId).replace('Iftar · ', '')).join(', ')}</p></div>
       <Field label={`Quantity actually received (${sp.unit})`} required error={err}><Input type="number" min={0} inputMode="numeric" value={q} invalid={!!err} placeholder="e.g. 100" onChange={(e) => { setQ(e.target.value); setErr('') }} /></Field>
       {Number(q) < exp && <Alert tone="warn">Less than expected. The shortfall of {fmt(exp - Number(q))} {sp.unit} will show as outstanding for the affected events so you can arrange cover.</Alert>}
       <Field label="Note" hideOptional><Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Condition, who delivered, receipt number" /></Field>

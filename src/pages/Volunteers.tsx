@@ -96,8 +96,8 @@ function AssignModal({ role, onClose }: { role: VRole; onClose: () => void }) {
   const list = st.volunteers.filter((v) => !already.has(v.id) && v.name.toLowerCase().includes(q.toLowerCase()))
   return (
     <Modal open onClose={onClose} title={`Assign to ${role.name}`} desc={`${st.eventName(role.eventId)} · ${role.shift}`} footer={<Button variant="secondary" onClick={onClose}>Done</Button>}>
-      <SearchInput value={q} onChange={setQ} placeholder="Search volunteers" className="!w-full" />
-      <ul className="divide-y divide-sand-200 border border-sand-200 rounded-[12px] max-h-72 overflow-y-auto no-scrollbar">
+      <SearchInput value={q} onChange={setQ} placeholder="Search volunteers" className="w-full!" />
+      <ul className="divide-y divide-sand-200 border border-sand-200 rounded-md max-h-72 overflow-y-auto no-scrollbar">
         {list.slice(0, 20).map((v) => (
           <li key={v.id} className="flex items-center gap-3 p-3"><Avatar name={v.name} size={32} /><div className="flex-1 min-w-0"><p className="text-sm font-semibold">{v.name}</p><p className="text-xs text-muted truncate">{v.availability.join(', ')}</p></div>
             <Button size="sm" variant="secondary" onClick={() => { st.assignVolunteer(v.id, role.id); toast(`${v.name} assigned and confirmed`); onClose() }}>Assign</Button></li>
@@ -114,7 +114,7 @@ function RoleCard({ role, defaultOpen }: { role: VRole; defaultOpen?: boolean })
   const f = st.roleFill(role.id)
   const sg = st.signups.filter((s) => s.roleId === role.id)
   return (
-    <Card className="!p-0">
+    <Card className="p-0!">
       <button type="button" className="w-full text-left p-4 grid sm:grid-cols-[1.2fr_1fr_auto] gap-x-6 gap-y-2 items-center hover:bg-ivory-50/70 transition-colors rounded-lg" onClick={() => setOpen(!open)} aria-expanded={open}>
         <div><p className="font-semibold">{role.name}</p><p className="text-[13px] text-muted flex flex-wrap gap-x-3 mt-0.5"><span className="inline-flex items-center gap-1"><Clock size={12} />{role.shift}</span><span className="inline-flex items-center gap-1"><MapPin size={12} />{role.location}</span></p></div>
         <div><div className="flex justify-between text-xs text-muted mb-1"><span>{f.confirmed}/{f.needed} confirmed{f.pending > 0 && ` · ${f.pending} awaiting`}</span></div><Coverage required={f.needed} pledged={f.confirmed + f.pending} received={f.confirmed} /></div>
@@ -203,7 +203,7 @@ export function VolunteersPage() {
           const evGap = Math.max(evStats.needed - evStats.confirmed, 0)
           return (
             eventId ? <div>
-              <Card className="!p-4 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <Card className="p-4! mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
                   <div className="flex items-center gap-2.5 shrink-0">
                     <span className="size-9 rounded-lg bg-pine-50 text-pine-700 flex items-center justify-center"><CalendarDays size={17} /></span>
@@ -240,7 +240,7 @@ export function VolunteersPage() {
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
             {st.volunteers.filter((v) => (v.name + v.area).toLowerCase().includes(q.toLowerCase())).map((v) => {
               const mine = st.signups.filter((s) => s.volunteerId === v.id && (s.status === 'confirmed' || s.status === 'attended')).length
-              return (<Card key={v.id} className="!p-4"><div className="flex gap-3"><Avatar name={v.name} size={40} /><div className="min-w-0"><p className="font-semibold">{v.name}</p><p className="text-[13px] text-muted">{v.area}</p></div></div>
+              return (<Card key={v.id} className="p-4!"><div className="flex gap-3"><Avatar name={v.name} size={40} /><div className="min-w-0"><p className="font-semibold">{v.name}</p><p className="text-[13px] text-muted">{v.area}</p></div></div>
                 <p className="text-[13px] mt-3 text-muted"><b className="text-ink">Available:</b> {v.availability.join(', ')}</p>
                 <p className="text-[13px] text-muted"><b className="text-ink">Prefers:</b> {v.prefs.join(', ') || 'No preference'}</p>
                 <div className="flex flex-wrap justify-between items-center gap-2 mt-3 pt-3 border-t border-sand-200 text-[13px]"><span className="text-muted inline-flex items-center gap-1"><Phone size={13} />{v.phone}</span><Badge tone={mine ? 'green' : 'neutral'}>{mine} confirmed shifts</Badge></div></Card>)

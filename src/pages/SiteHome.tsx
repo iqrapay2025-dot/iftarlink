@@ -6,14 +6,14 @@ import { Link } from '../lib/router'
 
 function PhoneMock() {
   return (
-    <div className="relative w-[min(280px,calc(100vw-2.5rem))] sm:w-[270px] rounded-[38px] bg-pine-950 p-2 border border-white/20 shadow-[0_0_80px_10px_rgba(134,240,180,.28)]">
+    <div className="relative w-[min(280px,calc(100vw-2.5rem))] sm:w-67.5 rounded-[38px] bg-pine-950 p-2 border border-white/20 shadow-[0_0_80px_10px_rgba(134,240,180,.28)]">
       <div className="rounded-[30px] bg-white overflow-hidden text-ink pb-3">
         <div className="mx-auto mt-2 mb-2 h-5 w-20 rounded-full bg-pine-950" />
-        <div className="px-3.5 flex items-center justify-between"><Logo className="!h-6" /><span className="size-6 rounded-full bg-pine-100" /></div>
-        <div className="mx-3 mt-3 rounded-2xl bg-gradient-to-br from-pine-900 to-[#0f6b45] text-white p-3.5">
+        <div className="px-3.5 flex items-center justify-between"><Logo className="h-6!" /><span className="size-6 rounded-full bg-pine-100" /></div>
+        <div className="mx-3 mt-3 rounded-2xl bg-linear-to-br from-pine-900 to-[#0f6b45] text-white p-3.5">
           <p className="text-[10px] text-white/70">Iftar · Day 13 · Tue 2 Mar</p>
           <p className="text-[28px] font-extrabold leading-tight">82% <span className="text-xs font-medium text-mint">pledged</span></p>
-          <div className="grid grid-cols-4 gap-1 mt-2.5 text-center text-[8.5px] sm:text-[9px]">{['Pledge', 'Receive', 'Volunteers', 'Tasks'].map((a) => <span key={a} className="rounded-[8px] bg-white/15 py-1.5 px-0.5 truncate">{a}</span>)}</div>
+          <div className="grid grid-cols-4 gap-1 mt-2.5 text-center text-[8.5px] sm:text-[9px]">{['Pledge', 'Receive', 'Volunteers', 'Tasks'].map((a) => <span key={a} className="rounded-sm bg-white/15 py-1.5 px-0.5 truncate">{a}</span>)}</div>
         </div>
         <p className="px-3.5 mt-3 text-[11px] font-bold">Still needed</p>
         {[['Bottled water', 300, 260, 120], ['Rice (bags)', 6, 5, 2], ['Takeaway packs', 12, 8, 0]].map(([n, r, p, rc]) => (
@@ -77,7 +77,7 @@ export function Home() {
         <div className="relative px-4 sm:px-6 pt-24 sm:pt-36 text-center">
           <h1 className="anim-rise text-[26px] sm:text-5xl lg:text-6xl font-bold leading-[1.12] tracking-tight text-balance text-mint max-w-3xl mx-auto">Every iftar planned. Every pledge accounted for.</h1>
           <p style={{ animationDelay: '120ms' }} className="anim-rise mt-3.5 sm:mt-5 text-sm sm:text-base text-white/80 max-w-xl mx-auto leading-relaxed">With IftarLink, mosques get a standalone, mobile-first workspace for Ramadan iftar programmes, food and financial records, recurring sponsorships, volunteers and light logistics.</p>
-          <div style={{ animationDelay: '240ms' }} className="anim-rise mt-6 sm:mt-8 flex flex-col sm:flex-row justify-center gap-2.5 sm:gap-3 max-w-xs sm:max-w-none mx-auto"><Button variant="gold" size="lg" to="/signup">Set up your mosque</Button><Button size="lg" to="/how-it-works" className="!bg-transparent border border-white/30 hover:!bg-white/10">See how it works</Button></div>
+          <div style={{ animationDelay: '240ms' }} className="anim-rise mt-6 sm:mt-8 flex flex-col sm:flex-row justify-center gap-2.5 sm:gap-3 max-w-xs sm:max-w-none mx-auto"><Button variant="gold" size="lg" to="/signup">Set up your mosque</Button><Button size="lg" to="/how-it-works" className="bg-transparent! border border-white/30 hover:bg-white/10!">See how it works</Button></div>
           <p style={{ animationDelay: '320ms' }} className="anim-rise mt-3.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] sm:text-xs text-white/65">
             <span className="whitespace-nowrap">Free core coordination at launch</span>
             <span aria-hidden>·</span>
@@ -87,7 +87,7 @@ export function Home() {
           </p>
           <p style={{ animationDelay: '400ms' }} className="anim-rise mt-2 text-[11px] sm:text-xs text-mint text-balance">Bringing communities together, one meal at a time.</p>
         </div>
-        <div style={{ animationDelay: '450ms' }} className="anim-rise relative mt-8 sm:mt-10 flex items-end justify-center gap-4 sm:gap-6 px-4 pt-2 sm:pt-0 sm:h-[380px] overflow-hidden">
+        <div style={{ animationDelay: '450ms' }} className="anim-rise relative mt-8 sm:mt-10 flex items-end justify-center gap-4 sm:gap-6 px-4 pt-2 sm:pt-0 sm:h-95 overflow-hidden">
           <div className="float-a hidden sm:flex w-44 h-48 rounded-xl -rotate-2 mb-8 bg-white/10 border border-white/15 p-3.5 flex-col justify-between text-white backdrop-blur">
             <p className="text-xs font-semibold text-mint">Privacy by default</p>
             <div>
@@ -106,7 +106,7 @@ export function Home() {
 
       <section className="px-4 sm:px-10 lg:px-12 py-10 text-center">
         <p className="text-sm text-muted mb-5">Built to work alongside how your community already organises</p>
-        <div className="marquee-wrap overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_12%,#000_88%,transparent)]"><div className="marquee flex w-max gap-14 text-xl font-bold text-faint">
+        <div className="marquee-wrap overflow-hidden mask-[linear-gradient(90deg,transparent,#000_12%,#000_88%,transparent)]"><div className="marquee flex w-max gap-14 text-xl font-bold text-faint">
           {[0, 1].flatMap((k) => ['WhatsApp', 'Phone calls', 'Flyers', 'Bank transfers', 'Cash', 'Google Forms', 'Handwritten lists'].map((t) => <span key={t + k} className="hover:text-pine-900 transition-colors cursor-default">{t}</span>))}
         </div></div>
       </section>
@@ -261,7 +261,7 @@ export function Home() {
             <p className="text-[11px] font-semibold tracking-widest uppercase text-mint">For mosques and Islamic organisations</p>
             <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold leading-tight mt-2">Your structure, not ours</h2>
             <p className="text-sm sm:text-base text-white/80 mt-3.5 sm:mt-4 leading-relaxed">Some committees have an Amir who checks in weekly, others have a lead who runs everything daily. Create your own roles, choose what each can see or manage, and share the work.</p>
-            <div className="mt-8 flex gap-3 flex-wrap"><Button variant="gold" to="/organisations">Explore roles</Button><Button className="!bg-transparent border border-white/30 hover:!bg-white/10" to="/signup">Create your workspace</Button></div>
+            <div className="mt-8 flex gap-3 flex-wrap"><Button variant="gold" to="/organisations">Explore roles</Button><Button className="bg-transparent! border border-white/30 hover:bg-white/10!" to="/signup">Create your workspace</Button></div>
           </div></Reveal>
           <Reveal dir="right">
             <div className="rounded-xl bg-white/10 border border-white/15 p-5 space-y-2.5">

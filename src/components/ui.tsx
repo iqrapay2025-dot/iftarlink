@@ -82,7 +82,7 @@ export function BrandLoader({ fullScreen = true, fading = false }: { fullScreen?
       aria-label="Loading IftarLink"
       className={cn(
         'flex flex-col items-center justify-center bg-pine-900 text-ivory-100 select-none transition-opacity duration-300',
-        fullScreen ? 'fixed inset-0 z-[100]' : 'w-full min-h-[260px] rounded-xl',
+        fullScreen ? 'fixed inset-0 z-100' : 'w-full min-h-65 rounded-xl',
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100',
       )}
     >
@@ -231,7 +231,7 @@ export function PageHeader({ title, desc, actions, back }: { title: ReactNode; d
 }
 export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'warn' }) {
   return (
-    <Card className="!p-4">
+    <Card className="p-4!">
       <p className="text-[13px] font-medium text-muted">{label}</p>
       <p className={cn('font-display text-3xl font-semibold mt-1 tabular-nums', tone === 'warn' ? 'text-clay-600' : 'text-pine-900')}>{value}</p>
       {sub && <p className="text-[13px] text-muted mt-1">{sub}</p>}
@@ -470,7 +470,7 @@ export function Select({
           ref={listRef}
           role="listbox"
           style={{ top: pos.top, bottom: pos.bottom, left: pos.left, minWidth: pos.minWidth, maxWidth: pos.maxWidth }}
-          className="fixed z-[90] max-h-64 overflow-y-auto no-scrollbar bg-white border border-sand-200 rounded-[12px] shadow-pop p-1.5 anim-pop"
+          className="fixed z-90 max-h-64 overflow-y-auto no-scrollbar bg-white border border-sand-200 rounded-md shadow-pop p-1.5 anim-pop"
         >
           {options.map((opt, idx) => {
             const isSelected = opt.value === current
@@ -486,7 +486,7 @@ export function Select({
                 onMouseEnter={() => setActiveIdx(idx)}
                 onClick={() => commit(opt)}
                 className={cn(
-                  'w-full flex items-center justify-between gap-2.5 text-left px-3 py-2 rounded-[8px] text-sm transition-colors',
+                  'w-full flex items-center justify-between gap-2.5 text-left px-3 py-2 rounded-sm text-sm transition-colors',
                   opt.disabled && 'opacity-50 pointer-events-none',
                   isSelected
                     ? 'bg-pine-50 text-pine-900 font-semibold'
@@ -518,7 +518,7 @@ export function Toggle({ checked, onChange, label, desc }: { checked: boolean; o
       </div>
       <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
         className={cn('relative shrink-0 w-11 h-6 rounded-full transition-colors', checked ? 'bg-pine-700' : 'bg-sand-300')}>
-        <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', checked ? 'left-[22px]' : 'left-0.5')} />
+        <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', checked ? 'left-5.5' : 'left-0.5')} />
       </button>
     </div>
   )
@@ -548,7 +548,7 @@ export function OptionCards<T extends string>({ value, onChange, options }: { va
     <div className="grid sm:grid-cols-3 gap-3" role="radiogroup">
       {options.map((o) => (
         <button type="button" key={o.value} role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-          className={cn('text-left rounded-[12px] border p-3.5 transition', value === o.value ? 'border-pine-700 bg-pine-50 ring-1 ring-pine-700' : 'border-sand-300 bg-white hover:border-pine-500')}>
+          className={cn('text-left rounded-md border p-3.5 transition', value === o.value ? 'border-pine-700 bg-pine-50 ring-1 ring-pine-700' : 'border-sand-300 bg-white hover:border-pine-500')}>
           <span className="block text-sm font-semibold">{o.title}</span>
           <span className="block text-[13px] text-muted mt-0.5">{o.desc}</span>
         </button>
@@ -560,7 +560,7 @@ export function OptionCards<T extends string>({ value, onChange, options }: { va
 /* ---------- Tabs ---------- */
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; count?: number }[] }) {
   return (
-    <div role="tablist" className="inline-flex flex-wrap gap-1 p-1 rounded-[12px] bg-ivory-200/80 border border-sand-200 mb-6 max-w-full">
+    <div role="tablist" className="inline-flex flex-wrap gap-1 p-1 rounded-md bg-ivory-200/80 border border-sand-200 mb-6 max-w-full">
       {tabs.map((t) => {
         const active = value === t.value
         return (
@@ -630,11 +630,11 @@ export function Menu({ trigger, items, align = 'right', fullWidth }: { trigger: 
       </button>
       {open && pos && createPortal(
         <div ref={menuRef} role="menu" style={pos}
-          className="fixed z-[80] min-w-48 bg-white border border-sand-200 rounded-[12px] shadow-pop p-1.5 anim-pop origin-top">
+          className="fixed z-80 min-w-48 bg-white border border-sand-200 rounded-md shadow-pop p-1.5 anim-pop origin-top">
           {items.map((it, i) =>
             it === 'sep' ? <hr key={i} className="my-1 border-sand-200" /> : (
               <button key={i} type="button" role="menuitem" onClick={() => { setOpen(false); it.onClick() }}
-                className={cn('w-full text-left px-3 py-2 rounded-[8px] text-sm hover:bg-ivory-100', it.danger ? 'text-clay-600' : 'text-ink')}>
+                className={cn('w-full text-left px-3 py-2 rounded-sm text-sm hover:bg-ivory-100', it.danger ? 'text-clay-600' : 'text-ink')}>
                 {it.label}
               </button>
             ),
@@ -672,7 +672,7 @@ export function Modal({ open, onClose, title, desc, children, footer, wide, side
   })
   if (!mounted) return null
   return createPortal(
-    <div className={cn('fixed inset-0 z-[70] flex', side ? 'justify-end' : 'items-end sm:items-center justify-center sm:p-4')}>
+    <div className={cn('fixed inset-0 z-70 flex', side ? 'justify-end' : 'items-end sm:items-center justify-center sm:p-4')}>
       <div className={cn('absolute inset-0 bg-pine-950/50 backdrop-blur-[2px]', closing ? 'anim-fade-out' : 'anim-fade')} onClick={requestClose} />
       <div role="dialog" aria-modal="true" aria-label={title}
         className={cn('relative bg-white w-full flex flex-col shadow-pop',
@@ -682,7 +682,7 @@ export function Modal({ open, onClose, title, desc, children, footer, wide, side
             <h2 className="text-xl font-bold text-pine-950">{title}</h2>
             {desc && <p className="text-sm text-muted mt-1">{desc}</p>}
           </div>
-          <button type="button" onClick={requestClose} aria-label="Close" className="size-9 inline-flex items-center justify-center -mr-1.5 -mt-0.5 rounded-full text-muted hover:bg-ivory-200 hover:rotate-90 shrink-0"><X size={20} /></button>
+          <button type="button" onClick={requestClose} aria-label="Close" className="size-9 inline-flex items-center justify-center -mr-1.5 mt-0.5 rounded-full text-muted hover:bg-ivory-200 hover:rotate-90 shrink-0"><X size={20} /></button>
         </div>
         <div className="px-5 sm:px-6 py-5 overflow-y-auto no-scrollbar space-y-5 flex-1">{children}</div>
         {footer && <div className={cn('px-5 sm:px-6 pt-4 pb-safe border-t border-sand-200/80 bg-ivory-50/50 flex flex-wrap items-center justify-end gap-3', !side && 'sm:rounded-b-[20px]')}>{footer}</div>}
@@ -713,7 +713,7 @@ export function Alert({ tone = 'info', title, children, action }: { tone?: 'info
   }[tone] as [string, typeof Info]
   const Ic = m[1]
   return (
-    <div className={cn('flex flex-wrap sm:flex-nowrap gap-3 rounded-[12px] border p-3.5 text-sm', m[0])} role={tone === 'error' ? 'alert' : undefined}>
+    <div className={cn('flex flex-wrap sm:flex-nowrap gap-3 rounded-md border p-3.5 text-sm', m[0])} role={tone === 'error' ? 'alert' : undefined}>
       <Ic size={18} className="shrink-0 mt-0.5" />
       <div className="flex-1 min-w-0">
         {title && <p className="font-semibold">{title}</p>}
@@ -755,7 +755,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="fixed z-[80] bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 flex flex-col gap-2 w-[min(92vw,420px)]" aria-live="polite">
+      <div className="fixed z-80 bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 flex flex-col gap-2 w-[min(92vw,420px)]" aria-live="polite">
         {t.map((i) => (
           <div key={i.id} className={cn('anim-toast flex items-center gap-2.5 rounded-lg px-4 py-3 text-sm font-medium shadow-pop text-white', i.tone === 'error' ? 'bg-clay-600' : 'bg-pine-900')}>
             {i.tone === 'error' ? <XCircle size={18} /> : <CheckCircle2 size={18} className="text-gold-400" />}

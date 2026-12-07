@@ -73,7 +73,7 @@ export function Overview() {
         actions={<><Button variant="secondary" to="/app/contributions">Record contribution</Button><Button to="/app/events/new">New iftar event</Button></>} />
 
       {/* Active programme */}
-      <Card className="mb-6 !p-0 overflow-hidden">
+      <Card className="mb-6 p-0! overflow-hidden">
         <div className="bg-pine-900 text-white p-5 sm:p-6 flex flex-wrap gap-6 items-center justify-between">
           <div>
             <div className="flex items-center gap-2 mb-1"><Badge tone="gold">Active programme</Badge></div>

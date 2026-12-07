@@ -156,7 +156,7 @@ export function PlansPage() {
         desc="IftarLink launches with a free core coordination experience for mosques and communities. Long-term sustainability comes from optional advanced tiers, services and partnerships—never from taking a cut of donations or selling donor data."
       >
         <Button variant="gold" size="lg" to="/signup">Get started free</Button>
-        <Button size="lg" to="/contact" className="!bg-transparent border border-white/30 hover:!bg-white/10">Join the Nigeria pilot</Button>
+        <Button size="lg" to="/contact" className="bg-transparent! border border-white/30 hover:bg-white/10!">Join the Nigeria pilot</Button>
       </PageHero>
 
       <section className="px-4 sm:px-10 lg:px-12 pt-10 sm:pt-12">

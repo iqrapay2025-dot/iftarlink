@@ -19,9 +19,9 @@ export function FeaturesPage() {
   return (
     <>
       <PageHero eyebrow="Features" title="Everything a Ramadan committee needs, nothing it doesn’t" desc="Seven connected tools built around food, sponsors and volunteers, not generic event management.">
-        <Button variant="gold" size="lg" to="/signup">Get started free</Button><Button size="lg" to="/signin" className="!bg-transparent border border-white/30 hover:!bg-white/10">Sign in</Button>
+        <Button variant="gold" size="lg" to="/signup">Get started free</Button><Button size="lg" to="/signin" className="bg-transparent! border border-white/30 hover:bg-white/10!">Sign in</Button>
       </PageHero>
-      <div className="sticky top-[72px] sm:top-[84px] z-30 bg-white/95 backdrop-blur border-b border-sand-200 px-4 sm:px-8">
+      <div className="sticky top-18 sm:top-21 z-30 bg-white/95 backdrop-blur border-b border-sand-200 px-4 sm:px-8">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-2.5">{features.map((f) => <button key={f.id} onClick={() => navigate('/features#' + f.id)} className="px-3.5 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap text-muted hover:bg-ivory-100 hover:text-ink">{f.kick}</button>)}</div>
       </div>
       <div className="px-4 sm:px-10 lg:px-12 py-10 space-y-16 sm:space-y-24">
@@ -225,7 +225,7 @@ export function OrganisationsPage() {
       </section>
       <section className="px-3 sm:px-6 pb-6"><Reveal><div className="rounded-xl bg-pine-900 text-white p-6 sm:p-12 grid md:grid-cols-2 gap-8 items-center">
         <div><p className="text-[11px] font-semibold tracking-widest uppercase text-mint">Free to coordinate, built to stay sustainable</p><h2 className="text-3xl font-bold mt-2">Free core coordination for mosques and communities</h2><p className="text-white/80 mt-3 leading-relaxed">Core workflows launch free. We are starting with a controlled pilot with mosques and Islamic centres in Nigeria—keeping your existing WhatsApp, phone and manual process as a fallback while we test and improve together.</p></div>
-        <div className="flex gap-3 flex-wrap md:justify-end"><Button variant="gold" size="lg" to="/signup">Register your organisation</Button><Button size="lg" to="/plans" className="!bg-transparent border border-white/30 hover:!bg-white/10">Plans & sustainability</Button></div>
+        <div className="flex gap-3 flex-wrap md:justify-end"><Button variant="gold" size="lg" to="/signup">Register your organisation</Button><Button size="lg" to="/plans" className="bg-transparent! border border-white/30 hover:bg-white/10!">Plans & sustainability</Button></div>
       </div></Reveal></section>
       <CtaBand title="Bring your committee together" />
     </>
@@ -332,7 +332,7 @@ export function NotFoundPage() {
     <section className="relative bg-pine-900 text-white px-6 py-40 text-center overflow-hidden">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_100%,rgba(63,200,120,.3),transparent_60%)]" aria-hidden />
       <div className="relative"><p className="text-mint font-bold">404</p><h1 className="text-4xl sm:text-5xl font-bold mt-2">This page could not be found</h1><p className="text-white/75 mt-3">The link may be wrong or the page may have moved.</p>
-        <div className="mt-8 flex justify-center gap-3 flex-wrap"><Button variant="gold" size="lg" to="/">Back to home</Button><Button size="lg" to="/contact" className="!bg-transparent border border-white/30">Get help</Button></div></div>
+        <div className="mt-8 flex justify-center gap-3 flex-wrap"><Button variant="gold" size="lg" to="/">Back to home</Button><Button size="lg" to="/contact" className="bg-transparent! border border-white/30">Get help</Button></div></div>
     </section>
   )
 }

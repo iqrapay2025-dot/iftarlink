@@ -147,7 +147,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
         <Field label="Name" hideOptional><Input value={f.name} placeholder="e.g. Ustadh Kamal Ojo" onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
       </div>
       <Field label="Role" required hint={st.roles.find((r) => r.id === f.roleId)?.desc}><Select value={f.roleId} onChange={(e) => setF({ ...f, roleId: e.target.value })}>{st.roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
-      <div className="rounded-[12px] bg-ivory-50 border border-sand-200 p-4">
+      <div className="rounded-md bg-ivory-50 border border-sand-200 p-4">
         <p className="text-sm font-semibold mb-3">Areas of responsibility <span className="text-faint font-normal">(optional)</span></p>
         <div className="grid sm:grid-cols-2 gap-2.5">{MODULES.map((m) => <Checkbox key={m} checked={f.modules.includes(m)} onChange={(v) => setF({ ...f, modules: v ? [...f.modules, m] : f.modules.filter((x) => x !== m) })} label={m} />)}</div>
       </div>
@@ -197,7 +197,7 @@ function Team() {
                   trigger={<span className="text-sm font-semibold text-pine-700 px-2 py-1.5 block">Manage</span>}
                 />
               ) : (
-                <span className="w-[72px]" />
+                <span className="w-18" />
               )}
               {role?.id === 'amir' && <p className="w-full text-xs text-muted pl-12">Oversight role: read-only by default; approvals can be added in permissions.</p>}
             </li>
@@ -216,11 +216,11 @@ function Roles() {
     <div>
       <Alert tone="info" title="Permissions are enforced on the server">Hiding a button is never the only protection. Anyone without access cannot read or change those records, even by other means.</Alert>
       <div className="flex justify-between items-center my-4"><h3 className="font-semibold text-lg">Role permissions</h3><Button variant="secondary" size="sm" onClick={() => setAdd(true)}><Plus size={15} />Create custom role</Button></div>
-      <Card pad={false} className="overflow-x-auto no-scrollbar"><table className="w-full text-sm min-w-[760px]">
+      <Card pad={false} className="overflow-x-auto no-scrollbar"><table className="w-full text-sm min-w-190">
         <thead><tr className="text-left text-xs uppercase tracking-wide text-muted border-b border-sand-200"><th className="px-5 py-3 font-semibold">Area</th>{st.roles.map((r) => <th key={r.id} className="px-3 py-3 font-semibold normal-case text-[13px] text-ink">{r.name}<span className="block font-normal text-xs text-muted max-w-40">{r.desc}</span></th>)}</tr></thead>
         <tbody className="divide-y divide-sand-200">{MODULES.map((m) => (
           <tr key={m}><td className="px-5 py-3 font-semibold">{m}</td>{st.roles.map((r) => (
-            <td key={r.id} className="px-3 py-2"><Select aria-label={`${r.name}: ${m}`} disabled={r.id === 'owner'} className="!h-9 !text-[13px]" value={r.perms[m]} onChange={(e) => { st.setPerm(r.id, m, e.target.value as 'none'); toast('Permission updated') }}><option value="none">No access</option><option value="view">View only</option><option value="manage">Manage</option></Select></td>))}</tr>
+            <td key={r.id} className="px-3 py-2"><Select aria-label={`${r.name}: ${m}`} disabled={r.id === 'owner'} className="h-9! text-[13px]!" value={r.perms[m]} onChange={(e) => { st.setPerm(r.id, m, e.target.value as 'none'); toast('Permission updated') }}><option value="none">No access</option><option value="view">View only</option><option value="manage">Manage</option></Select></td>))}</tr>
         ))}</tbody></table></Card>
       <Modal open={add} onClose={() => setAdd(false)} title="Create custom role" desc="Start with no access, then grant what this role needs."
         footer={<><Button variant="secondary" onClick={() => setAdd(false)}>Cancel</Button><Button onClick={() => { if (!n.trim()) return toast('Give the role a name', 'error'); st.addRole(n, d); setN(''); setD(''); setAdd(false); toast('Role created. Set its permissions in the table.') }}>Create role</Button></>}>
