@@ -520,8 +520,14 @@ function Log() {
     <ol className="divide-y divide-sand-200">{st.activity.map((a) => <li key={a.id} className="py-3 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4 text-sm"><span>{a.text}</span><span className="text-xs sm:text-sm text-muted whitespace-nowrap">{a.time}</span></li>)}</ol></Card>
 }
 
+const VALID_TABS = new Set(['profile', 'team', 'roles', 'notif', 'verify', 'plan', 'log'])
+
 export function SettingsPage() {
-  const [tab, setTab] = useState('profile')
+  const [tab, setTab] = useState(() => {
+    if (typeof window === 'undefined') return 'profile'
+    const q = new URLSearchParams(window.location.search).get('tab') || ''
+    return VALID_TABS.has(q) ? q : 'profile'
+  })
   const st = useStore()
   return (
     <div>

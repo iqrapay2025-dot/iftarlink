@@ -1,6 +1,7 @@
-import { AlertTriangle, ArrowRight, CalendarDays, CalendarRange, Clock, HandCoins, Truck, Users } from 'lucide-react'
-import { Badge, Button, Card, CardHeader, Coverage, CoverageLegend, EmptyState, PageHeader, Skeleton, Stat, StatusBadge, fmt, naira, useLoading } from '../components/ui'
-import { Link } from '../lib/router'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, ArrowRight, CalendarDays, CalendarRange, CheckCircle2, Circle, Clock, HandCoins, ShieldCheck, Truck, Users } from 'lucide-react'
+import { Alert, Badge, Button, Card, CardHeader, Coverage, CoverageLegend, EmptyState, Modal, PageHeader, Skeleton, Stat, StatusBadge, cn, fmt, naira, useLoading } from '../components/ui'
+import { Link, navigate } from '../lib/router'
 import { useStore, type Store } from '../lib/store'
 import { TODAY, fmtDate } from '../lib/data'
 
@@ -44,6 +45,118 @@ export function Overview() {
   const greeting = firstName ? `Assalamu alaikum, ${firstName}` : 'Assalamu alaikum'
   const day = 12
 
+  const vp = st.org.verificationProof
+  const hasBank = Boolean(st.org.bank?.bank?.trim() && st.org.bank?.name?.trim() && st.org.bank?.number?.trim())
+  const hasEndorsement = Boolean(vp?.imamName?.trim() && vp?.imamPhone?.trim() && vp?.regRef?.trim())
+  const hasFlyer = Boolean(st.org.flyerUrl || Object.values(st.org.eventFlyers || {}).some(Boolean))
+  const hasLetterhead = Boolean(vp?.proofDoc)
+  const needsVerification = st.org.verification !== 'verified'
+
+  const [verifyModal, setVerifyModal] = useState(false)
+  useEffect(() => {
+    if (loading || !needsVerification || typeof sessionStorage === 'undefined') return
+    if (sessionStorage.getItem('iftarlink_verify_modal_seen') === '1') return
+    sessionStorage.setItem('iftarlink_verify_modal_seen', '1')
+    setVerifyModal(true)
+  }, [loading, needsVerification])
+
+  const closeVerifyModal = () => {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('iftarlink_verify_modal_seen', '1')
+    setVerifyModal(false)
+  }
+
+  const goVerify = () => {
+    closeVerifyModal()
+    navigate('/app/settings?tab=verify')
+  }
+
+  const checklist = [
+    {
+      title: 'Receiving bank account details',
+      desc: 'Bank name, 10-digit account number, and organisation account name matching your mosque or committee.',
+      badge: 'Required' as const,
+      done: hasBank,
+    },
+    {
+      title: 'Leadership & signed endorsement details',
+      desc: 'Imam / Amir contact, CAC/MSA or landmark reference, plus a second officer (Secretary or Treasurer) who receives a confirmation alert.',
+      badge: 'Required' as const,
+      done: hasEndorsement,
+    },
+    {
+      title: 'Official donation flyer',
+      desc: 'Upload your Ramadan appeal or iftar flyer so our review team and donors can verify your programme.',
+      badge: 'Recommended' as const,
+      done: hasFlyer,
+    },
+    {
+      title: 'Organisation letterhead / CAC certificate',
+      desc: 'Upload an official letterhead photo or CAC certificate if available to speed up approval.',
+      badge: 'Optional' as const,
+      done: hasLetterhead,
+    },
+  ]
+
+  const verifyBanner = needsVerification ? (
+    <div className="mb-6">
+      <Alert
+        tone="info"
+        title={st.org.verification === 'in_review' ? 'Complete your verification checklist before approval' : 'Verify your organisation to accept donations safely'}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setVerifyModal(true)}>View checklist</Button>
+            <Button size="sm" onClick={goVerify}>Go to Verification</Button>
+          </div>
+        }
+      >
+        Before IftarLink approves your submission, make sure you add your receiving bank account, leadership endorsement details, and donation flyer (letterhead is optional).
+      </Alert>
+    </div>
+  ) : null
+
+  const verifyChecklistModal = (
+    <Modal
+      open={verifyModal}
+      onClose={closeVerifyModal}
+      wide
+      title="Before we can approve your submission"
+      desc="To protect donors from fraud and impersonation, our review team checks these items before issuing a Verified badge."
+      footer={
+        <>
+          <Button variant="secondary" onClick={closeVerifyModal}>Remind me later</Button>
+          <Button onClick={goVerify}><ShieldCheck size={16} /> Complete Verification Now</Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {checklist.map((item) => (
+          <div
+            key={item.title}
+            className={cn(
+              'flex items-start gap-3 rounded-lg border p-3.5',
+              item.done ? 'border-pine-200 bg-pine-50/50' : 'border-sand-200 bg-ivory-50',
+            )}
+          >
+            {item.done ? (
+              <CheckCircle2 size={18} className="text-pine-700 shrink-0 mt-0.5" />
+            ) : (
+              <Circle size={18} className="text-faint shrink-0 mt-0.5" />
+            )}
+            <div className="flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-ink">{item.title}</p>
+                <Badge tone={item.badge === 'Required' ? 'gold' : item.badge === 'Recommended' ? 'green' : 'neutral'}>
+                  {item.badge}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted mt-1 leading-relaxed">{item.desc}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  )
+
   if (loading) return (
     <div>
       <Skeleton className="h-9 w-full max-w-72 mb-3" /><Skeleton className="h-4 w-full max-w-96 mb-8" />
@@ -56,6 +169,7 @@ export function Overview() {
     <div>
       <PageHeader title={greeting} desc={st.org.name ? `Welcome to ${st.org.name}. Set up your first Ramadan programme to start coordinating iftars.` : 'Welcome to your workspace. Set up your first Ramadan programme to start coordinating iftars.'}
         actions={<Button to="/app/programmes/new">Create Ramadan programme</Button>} />
+      {verifyBanner}
       <Card>
         <EmptyState
           icon={<CalendarRange size={22} />}
@@ -64,6 +178,7 @@ export function Overview() {
           action={<Button to="/app/programmes/new">Create first programme</Button>}
         />
       </Card>
+      {verifyChecklistModal}
     </div>
   )
 
@@ -71,6 +186,7 @@ export function Overview() {
     <div>
       <PageHeader title={greeting} desc={`Here is where ${prog.name} stands today, ${fmtDate(TODAY, { weekday: 'long', day: 'numeric', month: 'long' })}.`}
         actions={<><Button variant="secondary" to="/app/contributions">Record contribution</Button><Button to="/app/events/new">New iftar event</Button></>} />
+      {verifyBanner}
 
       {/* Active programme */}
       <Card className="mb-6 p-0! overflow-hidden">
@@ -191,6 +307,7 @@ export function Overview() {
         </div>
       </div>
       <p className="text-xs text-faint mt-8 flex items-center gap-1.5"><CalendarDays size={13} />{totalReq} item types tracked across {upcoming.length} upcoming event{upcoming.length === 1 ? '' : 's'}.</p>
+      {verifyChecklistModal}
     </div>
   )
 }

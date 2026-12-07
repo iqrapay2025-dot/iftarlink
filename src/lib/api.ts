@@ -21,6 +21,8 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 }
 
 export function syncApi(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) {
+  if (!import.meta.env.DEV) return Promise.resolve()
+
   return apiFetch(path, {
     method,
     body: body !== undefined ? JSON.stringify(body) : undefined,
