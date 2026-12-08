@@ -336,7 +336,7 @@ export function ContactPage() {
           )}
         </div></Reveal>
         <Reveal dir="right"><div className="space-y-4">
-          {[[Mail, 'Email', 'support@iftarlink.org'], [Phone, 'WhatsApp / phone', 'Available through pilot onboarding'], [MapPin, 'Region', 'Nigeria-first · Lagos, Nigeria']].map(([I, t, d]) => { const Ic = I as typeof Mail; return <div key={t as string} className="flex gap-4 rounded-xl bg-ivory-100 p-4 hover:bg-gold-50 transition-colors"><span className="size-10 rounded-full bg-pine-900 text-gold-400 flex items-center justify-center shrink-0"><Ic size={18} /></span><div><p className="font-bold">{t as string}</p><p className="text-sm text-muted">{d as string}</p></div></div> })}
+          {[[Mail, 'Email', 'iftarlink@gmail.com'], [Phone, 'WhatsApp / phone', 'Available through pilot onboarding'], [MapPin, 'Region', 'Nigeria-first · Lagos, Nigeria']].map(([I, t, d]) => { const Ic = I as typeof Mail; return <div key={t as string} className="flex gap-4 rounded-xl bg-ivory-100 p-4 hover:bg-gold-50 transition-colors"><span className="size-10 rounded-full bg-pine-900 text-gold-400 flex items-center justify-center shrink-0"><Ic size={18} /></span><div><p className="font-bold">{t as string}</p><p className="text-sm text-muted">{d as string}</p></div></div> })}
         </div></Reveal>
       </section>
       <section className="px-4 sm:px-10 lg:px-12 pb-16 max-w-3xl mx-auto"><SectionHead title="Frequently asked questions" left /><div className="mt-6"><Faq /></div></section>
