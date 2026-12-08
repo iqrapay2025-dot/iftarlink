@@ -46,7 +46,7 @@ function resolveLogoUrl(appUrl) {
   const custom = String(process.env.EMAIL_LOGO_URL || '').trim()
   if (custom) return custom
   const base = String(appUrl || '').trim().replace(/\/+$/, '')
-  if (base.startsWith('https://')) return `${base}/logo-light.png`
+  if (base.startsWith('https://')) return `${base}/logo-dark.png`
   return ''
 }
 
