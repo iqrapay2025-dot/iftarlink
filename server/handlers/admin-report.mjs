@@ -1,4 +1,4 @@
-import { isVercelAdmin } from '../../../_auth.mjs'
+import { isVercelAdmin } from './_auth.mjs'
 
 export default async function handler(req, res) {
   if (req.method !== 'DELETE') {

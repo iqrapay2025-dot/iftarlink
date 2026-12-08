@@ -1,6 +1,6 @@
 import { getOrigin, parseBody, requireActiveOrgMember } from './_auth.mjs'
-import { sendLeadershipEndorsementEmail } from '../server/email.mjs'
-import { isSupabaseAdminConfigured } from '../server/supabaseAdmin.mjs'
+import { sendLeadershipEndorsementEmail } from '../email.mjs'
+import { isSupabaseAdminConfigured } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

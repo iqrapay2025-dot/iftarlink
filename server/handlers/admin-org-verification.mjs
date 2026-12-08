@@ -1,6 +1,6 @@
-import { getOrigin, isVercelAdmin, parseBody } from '../../../_auth.mjs'
-import { sendVerificationDecisionEmail } from '../../../../server/email.mjs'
-import { getSupabaseAdmin } from '../../../../server/supabaseAdmin.mjs'
+import { getOrigin, isVercelAdmin, parseBody } from './_auth.mjs'
+import { sendVerificationDecisionEmail } from '../email.mjs'
+import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

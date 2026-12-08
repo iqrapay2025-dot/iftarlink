@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
-import '../server/email.mjs'
-import { getSupabaseAdmin } from '../server/supabaseAdmin.mjs'
+import '../email.mjs'
+import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 const MAX_BODY_BYTES = 1_000_000
 

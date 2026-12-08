@@ -1,5 +1,5 @@
-import { isEmailConfigured } from '../server/email.mjs'
-import { isSupabaseAdminConfigured } from '../server/supabaseAdmin.mjs'
+import { isEmailConfigured } from '../email.mjs'
+import { isSupabaseAdminConfigured } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {

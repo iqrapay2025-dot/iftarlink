@@ -1,6 +1,6 @@
-import { checkRateLimit, parseBody } from '../../../_auth.mjs'
-import { sendBrevoEmail } from '../../../../server/email.mjs'
-import { getSupabaseAdmin } from '../../../../server/supabaseAdmin.mjs'
+import { checkRateLimit, parseBody } from './_auth.mjs'
+import { sendBrevoEmail } from '../email.mjs'
+import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 function esc(v) {
   return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

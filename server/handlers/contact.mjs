@@ -1,5 +1,5 @@
 import { checkRateLimit, parseBody } from './_auth.mjs'
-import { sendContactFormEmail } from '../server/email.mjs'
+import { sendContactFormEmail } from '../email.mjs'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

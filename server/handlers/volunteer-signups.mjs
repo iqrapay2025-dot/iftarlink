@@ -1,6 +1,6 @@
 import { parseBody, requireActiveOrgMember } from './_auth.mjs'
-import { sendVolunteerNotificationEmail } from '../server/email.mjs'
-import { isSupabaseAdminConfigured } from '../server/supabaseAdmin.mjs'
+import { sendVolunteerNotificationEmail } from '../email.mjs'
+import { isSupabaseAdminConfigured } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

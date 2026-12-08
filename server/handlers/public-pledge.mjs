@@ -1,5 +1,5 @@
-import { checkRateLimit, parseBody } from '../../_auth.mjs'
-import { getSupabaseAdmin } from '../../../server/supabaseAdmin.mjs'
+import { checkRateLimit, parseBody } from './_auth.mjs'
+import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
   const token = Array.isArray(req.query?.token) ? req.query.token[0] : String(req.query?.token || '')

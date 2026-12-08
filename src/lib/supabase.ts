@@ -52,3 +52,12 @@ export async function sbUpdatePassword(password: string) {
   if (!supabase) return { data: null, error: { message: 'Authentication service is not configured' } }
   return supabase.auth.updateUser({ password })
 }
+
+export async function sbResendConfirmation(email: string) {
+  if (!supabase) return { data: null, error: { message: 'Authentication service is not configured' } }
+  return supabase.auth.resend({
+    type: 'signup',
+    email: email.trim().toLowerCase(),
+    options: { emailRedirectTo: `${SITE_URL}/onboarding` },
+  })
+}

@@ -5,7 +5,7 @@ import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { apiFetch, syncApi, uploadOrgAsset } from '../lib/api'
 import { addDays } from '../lib/data'
-import { isSupabaseEnabled, sbResetPassword, sbSignIn, sbSignUp, sbUpdatePassword } from '../lib/supabase'
+import { isSupabaseEnabled, sbResendConfirmation, sbResetPassword, sbSignIn, sbSignUp, sbUpdatePassword } from '../lib/supabase'
 
 function AuthLayout({ title, desc, children, foot }: { title: string; desc: string; children: ReactNode; foot: ReactNode }) {
   return (
@@ -158,6 +158,8 @@ export function SignUp() {
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [verifyEmail, setVerifyEmail] = useState<string | null>(null)
+  const [resending, setResending] = useState(false)
+  const [resendMsg, setResendMsg] = useState('')
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const n: Record<string, string> = {}
@@ -173,16 +175,21 @@ export function SignUp() {
         const { data, error: sbErr } = await sbSignUp(f.name, f.email, f.pw)
         if (sbErr) {
           const msg = sbErr.message.toLowerCase().includes('confirmation email')
-            ? `${sbErr.message}. Check that your Brevo SMTP key is saved in Supabase Dashboard → Authentication → SMTP Settings.`
+            ? `${sbErr.message}. Check that your Brevo SMTP key and verified sender email are saved in Supabase Dashboard → Authentication → SMTP Settings.`
             : sbErr.message
           setErr({ form: msg })
           return
         }
-        setCurrentUser({ name: f.name.trim(), email: f.email.trim() })
+        if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          setErr({ form: 'An account with this email already exists. Please sign in or use Forgot password.' })
+          return
+        }
         if (!data?.session) {
+          setResendMsg('')
           setVerifyEmail(f.email.trim())
           return
         }
+        setCurrentUser({ name: f.name.trim(), email: f.email.trim() })
       } else {
         setCurrentUser({ name: f.name.trim(), email: f.email.trim() })
       }
@@ -203,9 +210,27 @@ export function SignUp() {
           <Alert tone="success" title="Verification link sent">
             We sent a confirmation link to <b>{verifyEmail}</b>. Open the link in your inbox to verify your account and continue to organisation setup.
           </Alert>
+          {resendMsg && <Alert tone="info">{resendMsg}</Alert>}
           <div className="flex flex-col sm:flex-row gap-2.5">
             <Button to="/signin" size="lg" className="flex-1">Go to sign in</Button>
-            <Button type="button" variant="secondary" size="lg" onClick={() => setVerifyEmail(null)}>Use another email</Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              loading={resending}
+              onClick={async () => {
+                setResending(true)
+                try {
+                  const { error: rErr } = await sbResendConfirmation(verifyEmail)
+                  setResendMsg(rErr ? rErr.message : `Confirmation email re-sent to ${verifyEmail}. Check Inbox & Spam.`)
+                } finally {
+                  setResending(false)
+                }
+              }}
+            >
+              Resend email
+            </Button>
+            <Button type="button" variant="ghost" size="lg" onClick={() => setVerifyEmail(null)}>Use another email</Button>
           </div>
         </div>
       </AuthLayout>

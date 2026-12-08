@@ -1,5 +1,5 @@
-import { isVercelAdmin } from '../_auth.mjs'
-import { getSupabaseAdmin } from '../../server/supabaseAdmin.mjs'
+import { isVercelAdmin } from './_auth.mjs'
+import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {

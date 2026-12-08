@@ -1,6 +1,6 @@
-import { checkRateLimit, parseBody } from '../../../_auth.mjs'
-import { sendPledgeNotificationEmail } from '../../../../server/email.mjs'
-import { getSupabaseAdmin } from '../../../../server/supabaseAdmin.mjs'
+import { checkRateLimit, parseBody } from './_auth.mjs'
+import { sendPledgeNotificationEmail } from '../email.mjs'
+import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
