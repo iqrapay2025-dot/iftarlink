@@ -162,7 +162,7 @@ export function isEmailConfigured() {
   return Boolean(process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL)
 }
 
-export async function sendBrevoEmail({ to, subject, html, text }) {
+export async function sendBrevoEmail({ to, subject, html, text, replyTo }) {
   if (process.env.IFTARLINK_DISABLE_EMAIL === '1' || !isEmailConfigured()) {
     return { sent: false, reason: 'disabled_or_unconfigured' }
   }
@@ -201,6 +201,14 @@ export async function sendBrevoEmail({ to, subject, html, text }) {
           name: process.env.BREVO_SENDER_NAME || 'IftarLink',
         },
         to: recipients,
+        ...(replyTo?.email && isValidEmail(replyTo.email)
+          ? {
+              replyTo: {
+                email: String(replyTo.email).trim(),
+                ...(replyTo.name && String(replyTo.name).trim() ? { name: String(replyTo.name).trim() } : {}),
+              },
+            }
+          : {}),
         subject: String(subject || 'Notification from IftarLink'),
         htmlContent: html,
         textContent: text,
@@ -528,10 +536,11 @@ export async function sendLeadershipEndorsementEmail({ toEmail, toName, orgName,
 }
 
 export async function sendContactFormEmail({ name, org, email, message }) {
-  const target = process.env.SUPPORT_EMAIL || process.env.BREVO_SENDER_EMAIL
+  const target = process.env.SUPPORT_EMAIL || 'iftarlink@gmail.com'
   if (!isValidEmail(target)) return { sent: false, reason: 'no_support_email' }
   return sendBrevoEmail({
     to: [{ email: target, name: 'IftarLink Support' }],
+    replyTo: { email, name },
     subject: `IftarLink inquiry from ${name}${org ? ` (${org})` : ''}`,
     html: emailLayout({
       badge: 'Contact Form',
