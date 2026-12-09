@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, CalendarDays, Check, Clock, Copy, Flag, HandHeart, Lock, MapPin, Phone, ShieldCheck, Users } from 'lucide-react'
-import { Alert, Badge, Button, Checkbox, Coverage, EmptyState, Field, Input, Logo, Modal, Select, Skeleton, Textarea, WhatsAppIcon, cn, fmt, useToast } from '../components/ui'
+import { AlertTriangle, Banknote, CalendarDays, Check, Clock, Copy, Flag, HandHeart, Lock, MapPin, Phone, ShieldCheck, Users } from 'lucide-react'
+import { Alert, Badge, Button, Checkbox, Coverage, EmptyState, Field, Input, Logo, Modal, Select, Skeleton, Textarea, WhatsAppIcon, cn, fmt, formatMoney, useToast } from '../components/ui'
 import { Link } from '../lib/router'
 import { useStore } from '../lib/store'
-import { fmtDate, todayIso } from '../lib/data'
+import { fmtDate, todayIso, type FundingTrackingMode } from '../lib/data'
 import { checkAccountNameMatch, safeHttpUrl, safeImageSrc } from '../lib/trust'
 
 interface PublicReq {
@@ -27,6 +27,17 @@ interface PublicRole {
   location: string
   confirmed: number
   gap: number
+}
+
+interface PublicFunding {
+  target: number
+  tracking: FundingTrackingMode
+  note: string
+  received: number
+  expected: number
+  pledged: number
+  stillNeeded: number
+  count: number
 }
 
 interface PublicPayload {
@@ -60,6 +71,7 @@ interface PublicPayload {
   }
   requirements: PublicReq[]
   volunteerRoles: PublicRole[]
+  funding?: PublicFunding
 }
 
 function PledgeSheet({ req, eventId, isPreview, onDoneReload, onClose }: { req: PublicReq; eventId: string; isPreview: boolean; onDoneReload: () => void; onClose: () => void }) {
@@ -175,6 +187,315 @@ function PledgeSheet({ req, eventId, isPreview, onDoneReload, onClose }: { req: 
   )
 }
 
+function DonateSheet({
+  funding,
+  currency,
+  eventId,
+  orgName,
+  hasBank,
+  bank,
+  isPreview,
+  onFundingUpdate,
+  onDoneReload,
+  onClose,
+}: {
+  funding: PublicFunding
+  currency: string
+  eventId: string
+  orgName: string
+  hasBank: boolean
+  bank: { bank: string; name: string; number: string }
+  isPreview: boolean
+  onFundingUpdate: (next: PublicFunding) => void
+  onDoneReload: () => void
+  onClose: () => void
+}) {
+  const st = useStore()
+  const toast = useToast()
+  const [f, setF] = useState({
+    amount: '',
+    transferState: 'sent' as 'sent' | 'pledged',
+    method: 'bank' as 'bank' | 'cash',
+    ref: '',
+    name: '',
+    phone: '',
+    email: '',
+    note: '',
+    ack: false,
+  })
+  const [err, setErr] = useState<Record<string, string>>({})
+  const [submitErr, setSubmitErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [doneFunding, setDoneFunding] = useState<PublicFunding | null>(null)
+
+  const amt = Number(f.amount) || 0
+  const baseShown = funding.tracking === 'received_only' ? funding.received : funding.pledged
+  const liveShown = baseShown + Math.max(0, amt)
+  const livePledged = funding.pledged + Math.max(0, amt)
+  const livePct = funding.target > 0 ? Math.min(Math.round((liveShown / funding.target) * 100), 100) : 0
+  const liveGap = Math.max(funding.target - liveShown, 0)
+
+  const presets = currency === 'GBP' || currency === 'USD' ? [10, 25, 50, 100] : [5000, 10000, 25000, 50000]
+
+  const submit = async () => {
+    setSubmitErr('')
+    const n: Record<string, string> = {}
+    if (!(amt > 0)) n.amount = 'Enter the amount you are donating or pledging'
+    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) n.email = 'That email does not look right'
+    setErr(n)
+    if (Object.keys(n).length) return
+
+    const anonymous = !f.ack
+    const contributorName = anonymous || !f.name.trim() ? 'Anonymous contributor' : f.name.trim()
+    const stateNote = f.transferState === 'sent' ? 'Donor marked as already sent — confirm in account' : 'Donor pledged to send'
+    const fullNote = [stateNote, f.note.trim()].filter(Boolean).join(' · ')
+
+    setBusy(true)
+    try {
+      let nextFunding: PublicFunding | null = null
+      if (!isPreview) {
+        const res = await fetch(`/api/public/events/${encodeURIComponent(eventId)}/donate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            amount: amt,
+            method: f.method,
+            transferState: f.transferState,
+            ref: f.ref.trim(),
+            who: f.name.trim(),
+            phone: f.phone.trim(),
+            email: f.email.trim(),
+            note: f.note.trim(),
+            anonymous,
+          }),
+        })
+        const json = await res.json().catch(() => null)
+        if (!res.ok) throw new Error(json?.error || 'Could not record monetary donation')
+        if (json?.funding) nextFunding = json.funding as PublicFunding
+        void st.refreshWorkspace()
+      } else {
+        st.addFinancial({
+          date: todayIso(st.org.timezone),
+          amount: amt,
+          method: f.method,
+          status: 'expected',
+          eventId,
+          who: contributorName,
+          ref: f.ref.trim(),
+          note: fullNote,
+          source: 'public',
+        })
+        const nextExpected = funding.expected + amt
+        const nextPledged = funding.received + nextExpected
+        const effective = funding.tracking === 'received_only' ? funding.received : nextPledged
+        nextFunding = {
+          ...funding,
+          expected: nextExpected,
+          pledged: nextPledged,
+          stillNeeded: Math.max(funding.target - effective, 0),
+          count: funding.count + 1,
+        }
+      }
+
+      if (nextFunding) {
+        onFundingUpdate(nextFunding)
+        setDoneFunding(nextFunding)
+      } else {
+        setDoneFunding({
+          ...funding,
+          expected: funding.expected + amt,
+          pledged: funding.pledged + amt,
+          stillNeeded: liveGap,
+          count: funding.count + 1,
+        })
+      }
+      onDoneReload()
+    } catch (ex) {
+      const msg = ex instanceof Error ? ex.message : 'Could not record monetary donation'
+      setSubmitErr(msg)
+      toast(msg, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (doneFunding) {
+    const shownAfter = doneFunding.tracking === 'received_only' ? doneFunding.received : doneFunding.pledged
+    const pctAfter = doneFunding.target > 0 ? Math.min(Math.round((shownAfter / doneFunding.target) * 100), 100) : 0
+    return (
+      <Modal open onClose={onClose} title="Jazakumullahu khayran" footer={<Button onClick={onClose}>Done</Button>}>
+        <div className="text-center py-2">
+          <span className="mx-auto size-14 rounded-full bg-pine-100 text-pine-700 flex items-center justify-center mb-3"><Check size={28} /></span>
+          <p className="font-semibold text-lg">Your contribution has been logged</p>
+          <p className="text-sm text-muted mt-1 leading-relaxed">
+            You recorded <b className="text-ink">{formatMoney(amt, currency)}</b> ({f.transferState === 'sent' ? 'marked as sent' : 'pledged'}). {orgName} will confirm receipt once verified in their account.
+          </p>
+        </div>
+        {doneFunding.target > 0 && (
+          <div className="rounded-lg bg-ivory-100 border border-sand-200 p-4 space-y-2">
+            <div className="flex justify-between items-baseline text-sm">
+              <span className="font-semibold text-ink">Updated progress</span>
+              <span className="font-semibold text-pine-800 tabular-nums">{pctAfter}%</span>
+            </div>
+            <Coverage
+              required={doneFunding.target}
+              pledged={doneFunding.tracking === 'received_only' ? doneFunding.received : doneFunding.pledged}
+              received={doneFunding.received}
+              height={10}
+            />
+            <p className="text-xs text-muted tabular-nums">
+              {formatMoney(shownAfter, currency)} of {formatMoney(doneFunding.target, currency)}
+              {doneFunding.stillNeeded > 0 ? ` · ${formatMoney(doneFunding.stillNeeded, currency)} still needed` : ' · Goal reached'}
+            </p>
+          </div>
+        )}
+      </Modal>
+    )
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      wide
+      title="Record a monetary donation or pledge"
+      desc={funding.target > 0 ? `${formatMoney(funding.stillNeeded, currency)} still needed towards ${formatMoney(funding.target, currency)} goal` : `Send directly to ${orgName} and log your amount here`}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button size="lg" loading={busy} onClick={() => void submit()}>Submit {amt > 0 ? formatMoney(amt, currency) : 'contribution'}</Button></>}
+    >
+      {submitErr && <Alert tone="error">{submitErr}</Alert>}
+
+      {hasBank && (
+        <div className="rounded-md bg-ivory-100 border border-sand-200 px-3.5 py-2.5 text-xs space-y-0.5">
+          <p className="font-semibold text-ink">Transfer directly to official account</p>
+          <p className="text-muted">{[bank.bank, bank.number, bank.name].filter(Boolean).join(' · ')}</p>
+        </div>
+      )}
+
+      <div className="space-y-2.5">
+        <Field label={`Amount (${currency})`} required error={err.amount}>
+          <Input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={f.amount}
+            invalid={!!err.amount}
+            placeholder="e.g. 25000"
+            onChange={(e) => { setF({ ...f, amount: e.target.value }); setErr((x) => ({ ...x, amount: '' })) }}
+          />
+        </Field>
+        <div className="flex flex-wrap gap-1.5">
+          {presets.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => { setF({ ...f, amount: String(p) }); setErr((x) => ({ ...x, amount: '' })) }}
+              className={cn(
+                'px-2.5 py-1 rounded-full text-xs font-semibold border transition',
+                Number(f.amount) === p ? 'bg-pine-900 text-white border-pine-900' : 'bg-ivory-100 text-ink border-sand-200 hover:border-pine-500 hover:bg-pine-50',
+              )}
+            >
+              {formatMoney(p, currency)}
+            </button>
+          ))}
+          {funding.stillNeeded > 0 && !presets.includes(funding.stillNeeded) && (
+            <button
+              type="button"
+              onClick={() => { setF({ ...f, amount: String(funding.stillNeeded) }); setErr((x) => ({ ...x, amount: '' })) }}
+              className={cn(
+                'px-2.5 py-1 rounded-full text-xs font-semibold border transition',
+                Number(f.amount) === funding.stillNeeded ? 'bg-pine-900 text-white border-pine-900' : 'bg-gold-50 text-gold-700 border-gold-400/60 hover:bg-gold-100',
+              )}
+            >
+              Fill remaining ({formatMoney(funding.stillNeeded, currency)})
+            </button>
+          )}
+        </div>
+      </div>
+
+      {funding.target > 0 && (
+        <div className="rounded-lg border border-sand-200 bg-ivory-50 p-3.5 space-y-2">
+          <div className="flex flex-wrap justify-between items-baseline gap-2 text-xs">
+            <span className="font-semibold text-ink">
+              {amt > 0 ? 'Live progress preview with your donation' : 'Current progress'}
+            </span>
+            <span className="font-semibold text-pine-800 tabular-nums">
+              {livePct}% {amt > 0 && <span className="text-pine-700">(+{formatMoney(amt, currency)})</span>}
+            </span>
+          </div>
+          <Coverage
+            required={funding.target}
+            pledged={funding.tracking === 'received_only' ? funding.received + Math.max(0, amt) : livePledged}
+            received={funding.received}
+            height={10}
+          />
+          <div className="flex flex-wrap justify-between gap-2 text-xs text-muted tabular-nums">
+            <span>{formatMoney(liveShown, currency)} of {formatMoney(funding.target, currency)}</span>
+            <span>{liveGap > 0 ? `${formatMoney(liveGap, currency)} still needed` : 'Goal reached'}</span>
+          </div>
+          {funding.tracking === 'received_only' && (
+            <p className="text-[11px] text-muted">
+              Note: This organiser tracks confirmed receipts on the public bar. Your submission waits as expected until they confirm receipt.
+            </p>
+          )}
+        </div>
+      )}
+
+      <div>
+        <p className="text-sm font-semibold mb-2">Donation status</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="radiogroup">
+          {[
+            ['sent', 'I have sent it', 'Already transferred to the account or handed over'],
+            ['pledged', 'I am pledging to send', 'Will transfer or hand over soon'],
+          ].map(([v, t, d]) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={f.transferState === v}
+              onClick={() => setF({ ...f, transferState: v as 'sent' | 'pledged' })}
+              className={cn(
+                'text-left rounded-md border p-3 transition',
+                f.transferState === v ? 'border-pine-700 bg-pine-50 ring-1 ring-pine-700' : 'border-sand-300 hover:border-pine-500',
+              )}
+            >
+              <span className="block text-sm font-semibold">{t}</span>
+              <span className="text-xs text-muted">{d}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Method" required>
+          <Select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value as 'bank' | 'cash' })}>
+            <option value="bank">Bank transfer</option>
+            <option value="cash">Cash at the mosque</option>
+          </Select>
+        </Field>
+        <Field label={f.method === 'bank' ? 'Transfer reference' : 'Receipt / note'} hideOptional>
+          <Input value={f.ref} onChange={(e) => setF({ ...f, ref: e.target.value })} placeholder={f.method === 'bank' ? 'Optional sender/session ID' : 'Optional note'} />
+        </Field>
+      </div>
+
+      <Field label="Your name" hideOptional hint="Only seen by the organisers unless you opt in below.">
+        <Input autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Leave blank to give anonymously" />
+      </Field>
+
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Phone or WhatsApp" hideOptional>
+          <Input type="tel" autoComplete="tel" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+234 80x xxx xxxx" />
+        </Field>
+        <Field label="Email" hideOptional error={err.email}>
+          <Input type="email" autoComplete="email" value={f.email} invalid={!!err.email} onChange={(e) => { setF({ ...f, email: e.target.value }); setErr((x) => ({ ...x, email: '' })) }} placeholder="name@example.com" />
+        </Field>
+      </div>
+
+      <p className="rounded-lg bg-ivory-100 px-3 py-2 text-xs text-muted flex items-center gap-2"><Lock size={13} className="shrink-0" />Only the organisers see your details and amount. They are never shown publicly.</p>
+      <Checkbox checked={f.ack} onChange={(v) => setF({ ...f, ack: v })} label="Mention my name in the organisers’ thanks. (Optional. Unchecked keeps your entry private.)" />
+    </Modal>
+  )
+}
+
 function VolunteerSheet({ eventId, roles, isPreview, onDoneReload, onClose }: { eventId: string; roles: PublicRole[]; isPreview: boolean; onDoneReload: () => void; onClose: () => void }) {
   const st = useStore()
   const toast = useToast()
@@ -283,6 +604,7 @@ export function PublicEvent({ id }: { id: string }) {
   const [remote, setRemote] = useState<PublicPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [pledge, setPledge] = useState<PublicReq | null>(null)
+  const [donateOpen, setDonateOpen] = useState(false)
   const [vol, setVol] = useState(false)
   const [report, setReport] = useState(false)
   const [reportForm, setReportForm] = useState({ reason: '', detail: '', err: '' })
@@ -356,6 +678,7 @@ export function PublicEvent({ id }: { id: string }) {
             const f = st.roleFill(r.id)
             return { ...r, confirmed: f.confirmed, gap: f.gap }
           }),
+        funding: st.eventFundingSummary(localEv.id),
       }
     : null
 
@@ -448,6 +771,18 @@ export function PublicEvent({ id }: { id: string }) {
   const hasBank = Boolean(org.bank?.bank || org.bank?.name || org.bank?.number)
   const nameMatch = checkAccountNameMatch(orgName, org.bank?.name || '')
   const venueLocation = [e.venue, org.address || org.city].filter(Boolean).join(', ')
+  const funding: PublicFunding = data.funding ?? {
+    target: 0,
+    tracking: 'pledged_and_received',
+    note: '',
+    received: 0,
+    expected: 0,
+    pledged: 0,
+    stillNeeded: 0,
+    count: 0,
+  }
+  const fundingShown = funding.tracking === 'received_only' ? funding.received : funding.pledged
+  const fundingPct = funding.target > 0 ? Math.min(Math.round((fundingShown / funding.target) * 100), 100) : 0
 
   return (
     <div className="min-h-screen bg-ivory-100 pb-28 md:pb-16">
@@ -551,9 +886,46 @@ export function PublicEvent({ id }: { id: string }) {
           )}
         </section>
 
-        <section className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
+        <section id="donate" className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
           <h2 className="text-2xl font-semibold">Prefer to give money?</h2>
-          <p className="text-sm text-muted mt-1">IftarLink does not take payments. If you wish to give, use the organisation’s official account below.</p>
+          <p className="text-sm text-muted mt-1">IftarLink does not take payments. Send directly to the organisation’s official account below, then log your amount so the progress updates.</p>
+
+          {funding.target > 0 && (
+            <div className="mt-4 rounded-lg border border-sand-200 bg-ivory-50 p-4 space-y-2.5">
+              <div className="flex flex-wrap justify-between items-start gap-2">
+                <div>
+                  <p className="font-semibold text-ink">Monetary goal</p>
+                  {funding.note && <p className="text-xs text-muted mt-0.5">{funding.note}</p>}
+                </div>
+                {funding.stillNeeded > 0 ? (
+                  <p className="text-right">
+                    <span className="font-display text-lg font-semibold text-clay-600 tabular-nums">{formatMoney(funding.stillNeeded, org.currency)}</span>
+                    <span className="block text-[11px] text-muted">still needed</span>
+                  </p>
+                ) : (
+                  <Badge tone="green"><Check size={12} />Goal reached</Badge>
+                )}
+              </div>
+              <Coverage
+                required={funding.target}
+                pledged={funding.tracking === 'received_only' ? funding.received : funding.pledged}
+                received={funding.received}
+                height={12}
+              />
+              <div className="flex flex-wrap justify-between gap-2 text-xs text-muted tabular-nums">
+                <span>
+                  <b className="text-ink">{formatMoney(fundingShown, org.currency)}</b> of {formatMoney(funding.target, org.currency)} ({fundingPct}%)
+                </span>
+                <span>{funding.count} {funding.count === 1 ? 'contribution' : 'contributions'} logged</span>
+              </div>
+              <p className="text-[11px] text-muted leading-relaxed">
+                {funding.tracking === 'received_only'
+                  ? `Showing confirmed receipts only.${funding.expected > 0 ? ` ${formatMoney(funding.expected, org.currency)} reported by donors awaiting organiser confirmation.` : ''}`
+                  : 'Light green shows donor-reported transfers & pledges. Solid dark green is confirmed received by the organisers.'}
+              </p>
+            </div>
+          )}
+
           {org.verification !== 'verified' && (
             <div className="mt-3">
               <Alert tone="warn" title="Verification not yet completed">
@@ -570,6 +942,14 @@ export function PublicEvent({ id }: { id: string }) {
           ) : (
             <div className="rounded-md bg-ivory-100 p-4 mt-3 text-sm text-muted">
               No receiving bank account listed yet. Contact the organisers directly using the official phone/email below before sending money.
+            </div>
+          )}
+          {(funding.target > 0 || hasBank) && (
+            <div className="mt-4">
+              <Button className="w-full" size="lg" disabled={!!closed} onClick={() => setDonateOpen(true)}>
+                <Banknote size={18} />
+                {funding.target > 0 ? 'I donated / want to pledge an amount' : 'Record a monetary donation'}
+              </Button>
             </div>
           )}
           {displayFlyer && (
@@ -628,13 +1008,34 @@ export function PublicEvent({ id }: { id: string }) {
       </div>
 
       <div className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-sand-200 px-4 pt-3.5 pb-safe shadow-[0_-8px_24px_-12px_rgb(11_43_35/0.12)] z-30">
-        <div className="max-w-2xl mx-auto flex gap-3">
-          <Button className="flex-1 min-w-0" size="lg" disabled={!!closed} onClick={() => document.getElementById('needs')?.scrollIntoView({ behavior: 'smooth' })}><HandHeart size={18} />Pledge items</Button>
+        <div className="max-w-2xl mx-auto flex gap-2.5">
+          {reqs.length > 0 ? (
+            <Button className="flex-1 min-w-0" size="lg" disabled={!!closed} onClick={() => document.getElementById('needs')?.scrollIntoView({ behavior: 'smooth' })}><HandHeart size={18} />Pledge items</Button>
+          ) : (funding.target > 0 || hasBank) ? (
+            <Button className="flex-1 min-w-0" size="lg" disabled={!!closed} onClick={() => setDonateOpen(true)}><Banknote size={18} />Donate</Button>
+          ) : null}
+          {reqs.length > 0 && funding.target > 0 && (
+            <Button size="lg" variant="secondary" disabled={!!closed} onClick={() => setDonateOpen(true)}><Banknote size={18} />Donate</Button>
+          )}
           {roles.length > 0 && <Button size="lg" variant="secondary" disabled={!!closed} onClick={() => setVol(true)}>Volunteer</Button>}
         </div>
       </div>
 
       {pledge && <PledgeSheet req={pledge} eventId={e.id} isPreview={isPreview && !remote} onDoneReload={() => void fetchPublic()} onClose={() => setPledge(null)} />}
+      {donateOpen && (
+        <DonateSheet
+          funding={funding}
+          currency={org.currency || 'NGN'}
+          eventId={e.id}
+          orgName={orgName}
+          hasBank={hasBank}
+          bank={org.bank}
+          isPreview={isPreview && !remote}
+          onFundingUpdate={(next) => setRemote((prev) => (prev ? { ...prev, funding: next } : prev))}
+          onDoneReload={() => void fetchPublic()}
+          onClose={() => setDonateOpen(false)}
+        />
+      )}
       {vol && <VolunteerSheet eventId={e.id} roles={roles} isPreview={isPreview && !remote} onDoneReload={() => void fetchPublic()} onClose={() => setVol(false)} />}
       <Modal
         open={report}

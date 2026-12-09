@@ -381,6 +381,10 @@ export function getWorkspaceState(orgId = getDefaultOrgId()) {
   const orgRow = db.prepare('SELECT * FROM organisations WHERE id = ?').get(orgId)
   if (!orgRow) return null
 
+  const rawBank = JSON.parse(orgRow.bank_json || '{}')
+  const eventFlyers = rawBank.eventFlyers && typeof rawBank.eventFlyers === 'object' ? rawBank.eventFlyers : {}
+  const eventFunding = rawBank.eventFunding && typeof rawBank.eventFunding === 'object' ? rawBank.eventFunding : {}
+
   const org = {
     name: orgRow.name,
     slug: orgRow.slug,
@@ -392,9 +396,13 @@ export function getWorkspaceState(orgId = getDefaultOrgId()) {
     timezone: orgRow.timezone,
     currency: orgRow.currency,
     locale: orgRow.locale,
+    logoUrl: rawBank.logoUrl || '',
+    flyerUrl: rawBank.flyerUrl || '',
+    eventFlyers,
+    eventFunding,
     plan: JSON.parse(orgRow.plan_json),
     verification: orgRow.verification,
-    bank: JSON.parse(orgRow.bank_json),
+    bank: { bank: rawBank.bank || '', name: rawBank.name || '', number: rawBank.number || '' },
   }
 
   const programmes = db
@@ -406,6 +414,16 @@ export function getWorkspaceState(orgId = getDefaultOrgId()) {
       'SELECT id, programme_id AS programmeId, name, day, date, time, venue, expected, status, deadline, contact, notes, pattern FROM iftar_events WHERE org_id = ? ORDER BY date ASC',
     )
     .all(orgId)
+    .map((ev) => {
+      const fund = eventFunding[ev.id]
+      return {
+        ...ev,
+        flyerUrl: eventFlyers[ev.id] || '',
+        fundingTarget: fund?.target,
+        fundingTracking: fund?.tracking,
+        fundingNote: fund?.note,
+      }
+    })
 
   const requirements = db
     .prepare('SELECT id, event_id AS eventId, item, category, required, unit, notes FROM food_requirements WHERE org_id = ?')

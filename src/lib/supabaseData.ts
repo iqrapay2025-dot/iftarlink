@@ -100,6 +100,7 @@ export async function bootstrapOrganisation(patch: Partial<typeof D.ORG>): Promi
       ...(patch.logoUrl ? { logoUrl: patch.logoUrl } : {}),
       ...(patch.flyerUrl ? { flyerUrl: patch.flyerUrl } : {}),
       ...(patch.eventFlyers ? { eventFlyers: patch.eventFlyers } : {}),
+      ...(patch.eventFunding ? { eventFunding: patch.eventFunding } : {}),
       ...(patch.verificationProof ? { verificationProof: patch.verificationProof } : {}),
     },
   })
@@ -149,6 +150,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
 
   const bd = o.bank_details && typeof o.bank_details === 'object' ? (o.bank_details as Record<string, unknown>) : {}
   const eventFlyers = (bd.eventFlyers && typeof bd.eventFlyers === 'object' ? bd.eventFlyers : {}) as Record<string, string>
+  const eventFunding = (bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}) as Record<string, D.EventFunding>
   const vp = (bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}) as Partial<typeof D.ORG.verificationProof>
   const rawNotifs = (bd.notifPrefs && typeof bd.notifPrefs === 'object' ? bd.notifPrefs : {}) as Partial<NonNullable<typeof D.ORG.notifPrefs>>
 
@@ -166,6 +168,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     logoUrl: (bd.logoUrl as string | undefined) || '',
     flyerUrl: (bd.flyerUrl as string | undefined) || '',
     eventFlyers,
+    eventFunding,
     verificationProof: { ...D.ORG.verificationProof, ...vp },
     notifPrefs: { ...D.ORG.notifPrefs!, ...rawNotifs },
     plan: {
@@ -187,22 +190,28 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     notes: p.notes || '',
   }))
 
-  const events: D.IftarEvent[] = (evRes.data || []).map((e) => ({
-    id: e.id,
-    programmeId: e.programme_id,
-    name: e.name,
-    day: e.day_number,
-    date: e.event_date,
-    time: e.serve_time,
-    venue: e.venue,
-    expected: e.expected_guests,
-    status: e.status,
-    deadline: e.deadline || '',
-    contact: e.contact || '',
-    notes: e.notes || '',
-    pattern: e.pattern || 'alternate',
-    flyerUrl: eventFlyers[e.id] || '',
-  }))
+  const events: D.IftarEvent[] = (evRes.data || []).map((e) => {
+    const fund = eventFunding[e.id]
+    return {
+      id: e.id,
+      programmeId: e.programme_id,
+      name: e.name,
+      day: e.day_number,
+      date: e.event_date,
+      time: e.serve_time,
+      venue: e.venue,
+      expected: e.expected_guests,
+      status: e.status,
+      deadline: e.deadline || '',
+      contact: e.contact || '',
+      notes: e.notes || '',
+      pattern: e.pattern || 'alternate',
+      flyerUrl: eventFlyers[e.id] || '',
+      fundingTarget: fund?.target,
+      fundingTracking: fund?.tracking,
+      fundingNote: fund?.note,
+    }
+  })
 
   const requirements: D.Requirement[] = (reqRes.data || []).map((r) => ({
     id: r.id,
@@ -245,6 +254,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
       who: c.contributor_name,
       ref: c.reference_code || '',
       note: c.notes || '',
+      source: c.source === 'public' ? 'public' : 'organiser',
     }))
 
   const vroles: D.VRole[] = (vroleRes.data || []).map((vr) => ({
@@ -397,18 +407,27 @@ export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
     patch.logoUrl !== undefined ||
     patch.flyerUrl !== undefined ||
     patch.eventFlyers !== undefined ||
+    patch.eventFunding !== undefined ||
     patch.verificationProof !== undefined ||
     patch.notifPrefs !== undefined
   ) {
     const { data: existing } = await supabase.from('organisations').select('bank_details').eq('id', orgId).maybeSingle()
     const prev = existing?.bank_details && typeof existing.bank_details === 'object' ? (existing.bank_details as Record<string, unknown>) : {}
     const prevFlyers = prev.eventFlyers && typeof prev.eventFlyers === 'object' ? (prev.eventFlyers as Record<string, string>) : {}
+    const prevFunding = prev.eventFunding && typeof prev.eventFunding === 'object' ? (prev.eventFunding as Record<string, D.EventFunding>) : {}
+    const mergedFunding = patch.eventFunding !== undefined ? { ...prevFunding, ...patch.eventFunding } : undefined
+    if (mergedFunding) {
+      for (const [k, v] of Object.entries(mergedFunding)) {
+        if (!v || !(Number(v.target) > 0)) delete mergedFunding[k]
+      }
+    }
     nextBankDetails = {
       ...prev,
       ...(patch.bank || {}),
       ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
       ...(patch.flyerUrl !== undefined ? { flyerUrl: patch.flyerUrl } : {}),
       ...(patch.eventFlyers !== undefined ? { eventFlyers: { ...prevFlyers, ...patch.eventFlyers } } : {}),
+      ...(mergedFunding !== undefined ? { eventFunding: mergedFunding } : {}),
       ...(patch.verificationProof !== undefined ? { verificationProof: patch.verificationProof } : {}),
       ...(patch.notifPrefs !== undefined ? { notifPrefs: patch.notifPrefs } : {}),
     }

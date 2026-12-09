@@ -12,6 +12,11 @@ export const ORG = {
   logoUrl: '',
   flyerUrl: '',
   eventFlyers: {} as Record<string, string>,
+  eventFunding: {
+    e13: { target: 500000, tracking: 'pledged_and_received', note: 'Cooking gas, meat and catering for 300 guests' },
+    e15: { target: 450000, tracking: 'pledged_and_received', note: '' },
+    e21: { target: 750000, tracking: 'pledged_and_received', note: 'First odd night hot meals and courtyard setup' },
+  } as Record<string, EventFunding>,
   verificationProof: { ...EMPTY_VERIFICATION_PROOF } as VerificationProof,
   notifPrefs: { pledge: true, volunteer: true, late: true, change: true, digest: false },
   plan: { tier: 'free' as 'free' | 'pro' | 'enterprise', status: 'active' as 'active' | 'trial' | 'sponsored', sponsoredBy: null as string | null },
@@ -21,12 +26,15 @@ export const ORG = {
 
 export type ContribStatus = 'submitted' | 'confirmed' | 'changed' | 'withdrawn' | 'cancelled'
 export type DeliveryStatus = 'expected' | 'partial' | 'received' | 'missed' | 'cancelled'
+export type FundingTrackingMode = 'pledged_and_received' | 'received_only'
+export interface EventFunding { target: number; tracking: FundingTrackingMode; note?: string }
 
 export interface Programme { id: string; name: string; season: string; start: string; end: string; status: 'active' | 'draft' | 'completed'; notes: string }
 export interface IftarEvent {
   id: string; programmeId: string; name: string; day: number; date: string; time: string; venue: string
   expected: number; status: 'published' | 'draft' | 'completed'; deadline: string; contact: string; notes: string
   pattern: 'alternate' | 'daily' | 'selected' | 'custom'; flyerUrl?: string
+  fundingTarget?: number; fundingTracking?: FundingTrackingMode; fundingNote?: string
 }
 export interface Requirement { id: string; eventId: string; item: string; category: string; required: number; unit: string; notes: string }
 export interface Contribution {
@@ -39,7 +47,7 @@ export interface Sponsorship {
   arrangement: 'bulk' | 'daily' | 'periodic'; status: 'active' | 'changed' | 'withdrawn' | 'completed'
   entries: Entry[]; changes: { date: string; text: string }[]; note: string
 }
-export interface Financial { id: string; date: string; amount: number; method: 'bank' | 'cash'; status: 'expected' | 'received' | 'adjusted'; eventId: string; who: string; ref: string; note: string }
+export interface Financial { id: string; date: string; amount: number; method: 'bank' | 'cash'; status: 'expected' | 'received' | 'adjusted'; eventId: string; who: string; ref: string; note: string; source?: 'public' | 'organiser' }
 export interface VRole { id: string; eventId: string; name: string; desc: string; shift: string; needed: number; location: string }
 export interface Volunteer { id: string; name: string; phone: string; email: string; area: string; availability: string[]; prefs: string[]; joined: string }
 export interface Signup { id: string; roleId: string; volunteerId: string; status: 'submitted' | 'confirmed' | 'waitlisted' | 'declined' | 'cancelled' | 'attended' }
@@ -107,11 +115,16 @@ const dayList: [number, number, 'published' | 'draft' | 'completed', string][] =
 ]
 export const events: IftarEvent[] = dayList.map(([day, expected, status, notes]) => {
   const date = dateOfDay(day)
+  const id = 'e' + day
+  const fund = ORG.eventFunding[id]
   return {
-    id: 'e' + day, programmeId: 'p1448', name: `Iftar · Day ${day}`, day, date,
+    id, programmeId: 'p1448', name: `Iftar · Day ${day}`, day, date,
     time: ['7:04 PM', '7:05 PM', '7:05 PM', '7:06 PM'][day % 4], venue: day >= 21 ? 'Main hall and courtyard' : 'Main courtyard',
     expected, status, deadline: addDays(date, -1), contact: 'Hajiya Fatima Bello · +234 802 555 0142', notes,
     pattern: day >= 21 ? 'selected' : 'alternate',
+    fundingTarget: fund?.target,
+    fundingTracking: fund?.tracking,
+    fundingNote: fund?.note,
   }
 })
 

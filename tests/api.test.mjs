@@ -351,4 +351,79 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
     })
     assert.equal(badJson.status, 400)
   })
+
+  it('8. Event monetary goal, public live donation progress, privacy & treasurer confirmation flow', async () => {
+    // Reject invalid negative donation or draft event
+    const badDonate = await req('/api/public/events/e15/donate', {
+      method: 'POST',
+      body: { amount: 0, method: 'bank' },
+    })
+    assert.equal(badDonate.status, 400)
+
+    const draftDonate = await req('/api/public/events/e25/donate', {
+      method: 'POST',
+      body: { amount: 25000, method: 'bank' },
+    })
+    assert.equal(draftDonate.status, 404)
+
+    // Set event funding goal & tracking mode as organiser
+    const patchGoal = await req('/api/org', {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: {
+        eventFunding: {
+          e15: { target: 450000, tracking: 'pledged_and_received', note: 'Evening meal & gas' },
+        },
+      },
+    })
+    assert.equal(patchGoal.status, 200)
+
+    const beforePub = await req('/api/public/events/e15')
+    assert.equal(beforePub.status, 200)
+    assert.equal(beforePub.json.funding.target, 450000)
+    assert.equal(beforePub.json.funding.tracking, 'pledged_and_received')
+    assert.equal(beforePub.json.funding.received, 0)
+    assert.equal(beforePub.json.funding.expected, 0)
+
+    // Donor submits monetary contribution from public page -> updates expected/pledged, NOT received
+    const pubDonate = await req('/api/public/events/e15/donate', {
+      method: 'POST',
+      body: {
+        amount: 75000,
+        method: 'bank',
+        transferState: 'sent',
+        who: 'Private Financial Donor QA',
+        phone: '+234 809 777 6666',
+        ref: 'TRF/PUB/991',
+      },
+    })
+    assert.equal(pubDonate.status, 201)
+    assert.ok(pubDonate.json.id)
+    assert.equal(pubDonate.json.funding.expected, 75000)
+    assert.equal(pubDonate.json.funding.pledged, 75000)
+    assert.equal(pubDonate.json.funding.received, 0)
+    assert.equal(pubDonate.json.funding.stillNeeded, 375000)
+
+    // Verify public payload updates progress cleanly with zero donor PII leaked
+    const afterDonate = await req('/api/public/events/e15')
+    assert.equal(afterDonate.status, 200)
+    assert.equal(afterDonate.json.funding.pledged, 75000)
+    const afterSerialized = JSON.stringify(afterDonate.json)
+    assert.ok(!afterSerialized.includes('Private Financial Donor QA'))
+    assert.ok(!afterSerialized.includes('TRF/PUB/991'))
+
+    // Organiser confirms receipt in Financial records -> moves from expected to received
+    const confirmDonate = await req(`/api/financials/${pubDonate.json.id}`, {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: { status: 'received' },
+    })
+    assert.equal(confirmDonate.status, 200)
+
+    const afterConfirm = await req('/api/public/events/e15')
+    assert.equal(afterConfirm.status, 200)
+    assert.equal(afterConfirm.json.funding.received, 75000)
+    assert.equal(afterConfirm.json.funding.expected, 0)
+    assert.equal(afterConfirm.json.funding.stillNeeded, 375000)
+  })
 })

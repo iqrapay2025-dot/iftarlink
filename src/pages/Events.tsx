@@ -1,11 +1,11 @@
 import { useMemo, useState, type ChangeEvent } from 'react'
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2, Upload } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, fmt, useLoading, useToast } from '../components/ui'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, fmt, formatMoney, useLoading, useToast } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { uploadOrgAsset } from '../lib/api'
 import { checkAccountNameMatch } from '../lib/trust'
-import { addDays, fmtDate, todayIso, type IftarEvent } from '../lib/data'
+import { addDays, fmtDate, todayIso, type FundingTrackingMode, type IftarEvent } from '../lib/data'
 import { ContributionsTable, RequirementsPanel } from './Contributions'
 import { EventRoles } from './Volunteers'
 import { TaskList } from './Logistics'
@@ -78,6 +78,10 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
         ? 'end'
         : 'custom'
   const [deadlineMode, setDeadlineMode] = useState<'open' | 'mid' | 'end' | 'custom'>(initialMode)
+  const existingFunding = event
+    ? st.org.eventFunding?.[event.id] ??
+      (event.fundingTarget ? { target: event.fundingTarget, tracking: event.fundingTracking || 'pledged_and_received', note: event.fundingNote || '' } : undefined)
+    : undefined
   const [f, setF] = useState({
     programmeId: defaultProgId,
     name: dup ? `${event!.name} (copy)` : event?.name ?? '',
@@ -90,6 +94,9 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
     contact: event?.contact ?? defaultContact,
     notes: event?.notes ?? '',
     flyerUrl: dup ? (event?.flyerUrl || '') : event?.flyerUrl ?? '',
+    fundingTarget: existingFunding?.target ? String(existingFunding.target) : '',
+    fundingTracking: (existingFunding?.tracking || 'pledged_and_received') as FundingTrackingMode,
+    fundingNote: existingFunding?.note || '',
     copyReq: true,
     copyRoles: true,
   })
@@ -107,6 +114,7 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
     if (!f.name.trim()) n.name = 'Give the event a name, e.g. Iftar · Day 14'
     if (!f.date) n.date = 'Choose the date of the iftar'
     if (!(Number(f.expected) > 0)) n.expected = 'Enter an estimate of how many people to expect'
+    if (f.fundingTarget.trim() && !(Number(f.fundingTarget) > 0)) n.fundingTarget = 'Enter an amount greater than zero, or leave blank'
     if (deadlineMode === 'custom' && !f.deadline) n.deadline = 'Choose a custom deadline date or select another option'
     setErr(n)
     if (Object.keys(n).length) return
@@ -126,7 +134,21 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
         ...(resetVerify ? { verification: 'in_review' as const } : {}),
       })
     }
-    const base = { name: f.name.trim(), date: f.date, time: f.time.trim(), venue: f.venue.trim(), expected: Number(f.expected), deadline: resolvedDeadline, contact: f.contact.trim(), notes: f.notes, flyerUrl: f.flyerUrl, status: (f.publish ? 'published' : 'draft') as IftarEvent['status'] }
+    const base = {
+      name: f.name.trim(),
+      date: f.date,
+      time: f.time.trim(),
+      venue: f.venue.trim(),
+      expected: Number(f.expected),
+      deadline: resolvedDeadline,
+      contact: f.contact.trim(),
+      notes: f.notes,
+      flyerUrl: f.flyerUrl,
+      fundingTarget: f.fundingTarget.trim() ? Number(f.fundingTarget) : 0,
+      fundingTracking: f.fundingTracking,
+      fundingNote: f.fundingNote.trim(),
+      status: (f.publish ? 'published' : 'draft') as IftarEvent['status'],
+    }
     if (mode === 'edit' && event) { const a = st.updateEvent(event.id, base); toast(a ? `Event updated. ${a} pledges flagged for review.` : 'Event updated'); onDone(event.id) }
     else {
       const startRef = selectedProg?.start || f.date
@@ -201,6 +223,29 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
           <Field label="Account number" hideOptional><Input value={bank.number} placeholder="10-digit account no." onChange={(e) => setBank((prev) => ({ ...prev, number: e.target.value }))} /></Field>
           <Field label="Account name" hideOptional><Input value={bank.name} placeholder="Organisation account name" onChange={(e) => setBank((prev) => ({ ...prev, name: e.target.value }))} /></Field>
         </div>
+      </div>
+      <div className="rounded-lg border border-sand-200 bg-ivory-50 p-4 space-y-3">
+        <div>
+          <p className="text-sm font-semibold text-ink">Monetary donation goal &amp; tracking</p>
+          <p className="text-xs text-muted">Optional. Set an amount needed so donors see a live progress bar when reporting transfers or pledges.</p>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Field label={`Amount needed (${st.org.currency || 'NGN'})`} hideOptional error={err.fundingTarget} hint="Leave blank if tracking food items only.">
+            <Input type="number" min={1} inputMode="numeric" value={f.fundingTarget} invalid={!!err.fundingTarget} placeholder="e.g. 500000" onChange={(e) => setF((prev) => ({ ...prev, fundingTarget: e.target.value }))} />
+          </Field>
+          <Field label="How should the public progress bar update?" hideOptional>
+            <Select value={f.fundingTracking} onChange={(e) => setF((prev) => ({ ...prev, fundingTracking: e.target.value as FundingTrackingMode }))}>
+              <option value="pledged_and_received">Show donor pledges + confirmed received (Recommended)</option>
+              <option value="received_only">Count confirmed received only on the bar</option>
+            </Select>
+          </Field>
+        </div>
+        <Field label="What the funds cover" hideOptional hint="Shown on the public page under the funding progress bar.">
+          <Input value={f.fundingNote} placeholder="e.g. Cooking gas, meat and catering for 300 guests" onChange={(e) => setF((prev) => ({ ...prev, fundingNote: e.target.value }))} />
+        </Field>
+        <p className="text-xs text-muted">
+          Donors pay your official bank account directly and enter their amount on the public page—updating progress immediately while waiting for your confirmation in <b>Financial records</b>.
+        </p>
       </div>
       <Field label="Donation flyer (optional)" hideOptional hint="Upload an official event or appeal flyer (PNG, JPG or WebP up to 2 MB). Shown on the public page and reviewed by admins.">
         <div className="space-y-2.5">
@@ -327,9 +372,11 @@ export function EventDetail({ id }: { id: string }) {
   const e = st.events.find((x) => x.id === id)
   const [tab, setTab] = useState('overview'); const [modal, setModal] = useState<'edit' | 'dup' | null>(null); const [unpub, setUnpub] = useState(false)
   if (!e) return <Card><EmptyState title="Event not found" desc="It may have been removed." action={<Button to="/app/events">Back to events</Button>} /></Card>
-  const s = st.eventSummary(e.id), v = st.eventVolunteers(e.id)
+  const s = st.eventSummary(e.id), v = st.eventVolunteers(e.id), fund = st.eventFundingSummary(e.id)
   const tasks = st.tasks.filter((t) => t.eventId === e.id)
   const pledgesN = st.contributions.filter((c) => c.eventId === e.id && c.status !== 'withdrawn').length
+  const fundEffective = fund.tracking === 'received_only' ? fund.received : fund.pledged
+  const fundPct = fund.target > 0 ? Math.min(Math.round((fundEffective / fund.target) * 100), 100) : 0
   return (
     <div>
       <PageHeader back={{ to: '/app/events', label: 'Events' }}
@@ -346,6 +393,40 @@ export function EventDetail({ id }: { id: string }) {
                 <Card key={l} className="p-4!"><p className="text-[13px] font-medium text-muted">{l}</p><p className="font-display text-3xl font-semibold text-pine-900 mt-1">{val}</p><p className="text-[13px] text-muted mt-1">{sub}</p></Card>
               ))}
             </div>
+            {(fund.target > 0 || fund.pledged > 0) && (
+              <Card>
+                <CardHeader
+                  title="Monetary donations"
+                  desc={fund.note || (fund.tracking === 'received_only' ? 'Tracking confirmed receipts only on the public progress bar.' : 'Showing donor-reported pledges plus confirmed bank/cash receipts.')}
+                  action={<div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setModal('edit')}>Edit goal</Button><Button size="sm" variant="secondary" to="/app/contributions">Financial records</Button></div>}
+                />
+                {fund.target > 0 ? (
+                  <>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                      <p className="text-sm text-muted">
+                        <b className="font-display text-xl text-pine-900">{formatMoney(fundEffective, st.org.currency, st.org.locale)}</b> of {formatMoney(fund.target, st.org.currency, st.org.locale)} ({fundPct}%)
+                      </p>
+                      {fund.stillNeeded > 0 ? (
+                        <span className="text-sm font-semibold text-clay-600 tabular-nums">{formatMoney(fund.stillNeeded, st.org.currency, st.org.locale)} still needed</span>
+                      ) : (
+                        <Badge tone="green">Target reached</Badge>
+                      )}
+                    </div>
+                    <Coverage
+                      required={fund.target}
+                      pledged={fund.tracking === 'received_only' ? fund.received : fund.pledged}
+                      received={fund.received}
+                      height={10}
+                    />
+                  </>
+                ) : null}
+                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
+                  <span>Confirmed received: <b className="text-pine-800">{formatMoney(fund.received, st.org.currency, st.org.locale)}</b></span>
+                  <span>Awaiting confirmation: <b className="text-ink">{formatMoney(fund.expected, st.org.currency, st.org.locale)}</b></span>
+                  <span>{fund.count} {fund.count === 1 ? 'entry' : 'entries'}</span>
+                </div>
+              </Card>
+            )}
             <Card><CardHeader title="Still needed" desc="Items with a gap between required and pledged." action={<Button size="sm" variant="ghost" onClick={() => setTab('requirements')}>All requirements</Button>} />
               {s.items.length === 0 ? (
                 <p className="text-sm text-muted">No food or supply requirements added yet. Open Requirements to list what is needed.</p>
@@ -385,7 +466,7 @@ export function EventDetail({ id }: { id: string }) {
           </Card>
           <Card><CardHeader title="What the public sees" />
             <ul className="text-sm space-y-2.5">
-              {['Organisation name, location and official contacts', 'Date, time, venue and deadline', 'Items needed, with outstanding quantities and overall progress', 'Volunteer roles that still need people', 'Safety guidance on verifying payment details'].map((t) => <li key={t} className="flex gap-2"><Badge tone="green">Public</Badge>{t}</li>)}
+              {['Organisation name, location and official contacts', 'Date, time, venue and deadline', 'Items needed, with outstanding quantities and overall progress', 'Monetary donation goal and live progress bar (when set)', 'Volunteer roles that still need people', 'Safety guidance on verifying payment details'].map((t) => <li key={t} className="flex gap-2"><Badge tone="green">Public</Badge>{t}</li>)}
               {['Names, phone numbers or amounts of contributors', 'Volunteer contact lists', 'Internal notes and financial records'].map((t) => <li key={t} className="flex gap-2"><Badge>Never shown</Badge>{t}</li>)}
             </ul>
             <Button className="mt-5" variant="secondary" to={`/e/${e.id}?preview=1`}><ExternalLink size={15} />Preview public page</Button>

@@ -10,6 +10,7 @@ import adminEventUnpublishHandler from '../server/handlers/admin-event-unpublish
 import adminOrgVerificationHandler from '../server/handlers/admin-org-verification.mjs'
 import adminReportHandler from '../server/handlers/admin-report.mjs'
 import publicEventHandler from '../server/handlers/public-event.mjs'
+import publicEventDonateHandler from '../server/handlers/public-event-donate.mjs'
 import publicEventPledgeHandler from '../server/handlers/public-event-pledge.mjs'
 import publicEventVolunteerHandler from '../server/handlers/public-event-volunteer.mjs'
 import publicEventReportHandler from '../server/handlers/public-event-report.mjs'
@@ -45,6 +46,10 @@ export default async function handler(req, res) {
   if ((m = pathname.match(/^\/api\/admin\/reports\/([^/]+)$/))) {
     req.query = { ...(req.query || {}), id: decodeURIComponent(m[1]) }
     return adminReportHandler(req, res)
+  }
+  if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/donate$/))) {
+    req.query = { ...(req.query || {}), id: decodeURIComponent(m[1]) }
+    return publicEventDonateHandler(req, res)
   }
   if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/pledge$/))) {
     req.query = { ...(req.query || {}), id: decodeURIComponent(m[1]) }

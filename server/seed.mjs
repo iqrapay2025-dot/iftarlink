@@ -46,7 +46,16 @@ export function createSeedData() {
     locale: 'en-NG',
     plan: { tier: 'free', status: 'active', sponsoredBy: null },
     verification: 'in_review',
-    bank: { bank: 'Demo Bank PLC', name: 'Al-Huda Islamic Centre Ramadan Fund', number: '0123456789' },
+    bank: {
+      bank: 'Demo Bank PLC',
+      name: 'Al-Huda Islamic Centre Ramadan Fund',
+      number: '0123456789',
+      eventFunding: {
+        e13: { target: 500000, tracking: 'pledged_and_received', note: 'Cooking gas, meat and catering for 300 guests' },
+        e15: { target: 450000, tracking: 'pledged_and_received', note: '' },
+        e21: { target: 750000, tracking: 'pledged_and_received', note: 'First odd night hot meals and courtyard setup' },
+      },
+    },
   }
 
   const programmes = [

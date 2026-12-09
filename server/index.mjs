@@ -3,6 +3,7 @@ import http from 'node:http'
 import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
 import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
 import { isEmailConfigured, sendCommitteeInviteEmail, sendContactFormEmail, sendFinancialNotificationEmail, sendLeadershipEndorsementEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
+import { computeFundingSummary } from './fundingSummary.mjs'
 import { getSupabaseAdmin } from './supabaseAdmin.mjs'
 import { MODULES } from './seed.mjs'
 
@@ -258,17 +259,20 @@ const server = http.createServer(async (req, res) => {
         if (sb) {
           const { data: sbEv } = await sb.from('iftar_events').select('*').eq('id', eventId).maybeSingle()
           if (sbEv && sbEv.status !== 'draft') {
-            const [{ data: sbOrg }, { data: sbProg }, { data: sbReqs }, { data: sbContribs }, { data: sbRoles }, { data: sbSigs }] = await Promise.all([
+            const [{ data: sbOrg }, { data: sbProg }, { data: sbReqs }, { data: sbContribs }, { data: sbFinContribs }, { data: sbRoles }, { data: sbSigs }] = await Promise.all([
               sb.from('organisations').select('name, address, city, country, phone, email, timezone, currency, verification_status, bank_details').eq('id', sbEv.organisation_id).maybeSingle(),
               sb.from('ramadan_programmes').select('name').eq('id', sbEv.programme_id).maybeSingle(),
               sb.from('food_requirements').select('id, item, category, required_qty, unit, notes').eq('event_id', eventId),
               sb.from('contributions').select('requirement_id, pledged_qty, received_qty, status').eq('event_id', eventId).eq('kind', 'item'),
+              sb.from('contributions').select('amount_ngn, status').eq('event_id', eventId).eq('kind', 'financial'),
               sb.from('volunteer_roles').select('id, name, description, shift_window, required_headcount, location').eq('event_id', eventId),
               sb.from('volunteer_signups').select('role_id, status').eq('event_id', eventId),
             ])
             const bd = sbOrg?.bank_details && typeof sbOrg.bank_details === 'object' ? sbOrg.bank_details : {}
             const eventFlyers = bd.eventFlyers && typeof bd.eventFlyers === 'object' ? bd.eventFlyers : {}
+            const eventFunding = bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}
             const vp = bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}
+            const funding = computeFundingSummary(eventFunding[eventId], sbFinContribs || [])
             const items = (sbReqs || []).map((r) => {
               const cs = (sbContribs || []).filter((c) => c.requirement_id === r.id)
               const pledged = cs.filter((c) => !['withdrawn', 'cancelled'].includes(c.status)).reduce((a, c) => a + Number(c.pledged_qty || 0), 0)
@@ -311,6 +315,7 @@ const server = http.createServer(async (req, res) => {
               },
               requirements: items,
               volunteerRoles: roles,
+              funding,
             })
           }
         }
@@ -362,7 +367,12 @@ const server = http.createServer(async (req, res) => {
         rawBank = {}
       }
       const eventFlyers = rawBank.eventFlyers && typeof rawBank.eventFlyers === 'object' ? rawBank.eventFlyers : {}
+      const eventFunding = rawBank.eventFunding && typeof rawBank.eventFunding === 'object' ? rawBank.eventFunding : {}
       const vp = rawBank.verificationProof && typeof rawBank.verificationProof === 'object' ? rawBank.verificationProof : {}
+      const finRows = db
+        .prepare('SELECT amount, status FROM financial_records WHERE org_id = ? AND event_id = ?')
+        .all(ev.org_id, eventId)
+      const funding = computeFundingSummary(eventFunding[eventId], finRows)
 
       return sendJson(res, 200, {
         organisation: {
@@ -395,7 +405,129 @@ const server = http.createServer(async (req, res) => {
         },
         requirements: items,
         volunteerRoles: roles,
+        funding,
       })
+    }
+
+    if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/donate$/)) && method === 'POST') {
+      if (!allowRequest(ip, 'public_write', 30, 60_000)) return sendJson(res, 429, { error: 'Too many requests' })
+      const eventId = decodeURIComponent(m[1])
+      const body = await readJson(req)
+      const amount = Number(body.amount)
+      const methodVal = body.method === 'cash' ? 'cash' : 'bank'
+      const anonymous = Boolean(body.anonymous)
+      const rawName = String(body.who || '').trim()
+      const who = anonymous || !rawName ? 'Anonymous contributor' : rawName
+      const phone = String(body.phone || '').trim()
+      const email = String(body.email || '').trim()
+      const ref = String(body.ref || '').trim().slice(0, 80)
+      const transferState = body.transferState === 'pledged' ? 'pledged' : 'sent'
+      const userNote = String(body.note || '').trim().slice(0, 300)
+
+      if (!eventId || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000) {
+        return sendJson(res, 400, { error: 'Enter a valid donation amount greater than zero' })
+      }
+      if (email && !/^\S+@\S+\.\S+$/.test(email)) {
+        return sendJson(res, 400, { error: 'Enter a valid email address' })
+      }
+
+      const stateTag = transferState === 'sent' ? 'Donor marked as already sent — confirm in account' : 'Donor pledged to send'
+      const notes = [stateTag, userNote].filter(Boolean).join(' · ')
+
+      const sb = getSupabaseAdmin()
+      if (sb) {
+        const { data: evRow } = await sb.from('iftar_events').select('*').eq('id', eventId).maybeSingle()
+        if (evRow) {
+          if (evRow.status !== 'published') return sendJson(res, 404, { error: 'Open event not found' })
+          const { data: inserted, error: insErr } = await sb
+            .from('contributions')
+            .insert({
+              organisation_id: evRow.organisation_id,
+              requirement_id: null,
+              event_id: eventId,
+              kind: 'financial',
+              contributor_name: who,
+              contributor_phone: phone || email,
+              contributor_email: email,
+              pledged_qty: 0,
+              received_qty: 0,
+              amount_ngn: amount,
+              payment_method: methodVal,
+              reference_code: ref,
+              status: 'expected',
+              source: 'public',
+              is_anonymous: anonymous,
+              notes,
+            })
+            .select('id')
+            .single()
+          if (insErr) return sendJson(res, 500, { error: insErr.message })
+          try {
+            await sb.from('activity_logs').insert({
+              organisation_id: evRow.organisation_id,
+              kind: 'money',
+              action_summary: `Public monetary ${transferState === 'sent' ? 'transfer reported' : 'pledge'} (${amount.toLocaleString()}) for ${evRow.name}`,
+              affected_record_type: 'financial',
+              affected_record_id: inserted.id,
+            })
+          } catch {
+            // Activity log failure should not block response
+          }
+          const [{ data: org }, { data: finContribs }] = await Promise.all([
+            sb.from('organisations').select('name, email, currency, bank_details').eq('id', evRow.organisation_id).maybeSingle(),
+            sb.from('contributions').select('amount_ngn, status').eq('event_id', eventId).eq('kind', 'financial'),
+          ])
+          const bd = org?.bank_details && typeof org.bank_details === 'object' ? org.bank_details : {}
+          const eventFunding = bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}
+          const funding = computeFundingSummary(eventFunding[eventId], finContribs || [])
+          void sendFinancialNotificationEmail({
+            orgEmail: org?.email,
+            orgName: org?.name,
+            amount,
+            currency: org?.currency || 'NGN',
+            method: methodVal,
+            status: 'expected',
+            donorName: who,
+            note: notes,
+          })
+          return sendJson(res, 201, { id: inserted.id, funding })
+        }
+      }
+
+      const ev = db.prepare('SELECT * FROM iftar_events WHERE id = ?').get(eventId)
+      if (!ev || ev.status !== 'published') return sendJson(res, 404, { error: 'Open event not found' })
+
+      const newId = 'f' + newToken(4)
+      withTx(() => {
+        db.prepare(
+          'INSERT INTO financial_records (id, org_id, date, amount, method, status, event_id, who, ref, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(newId, ev.org_id, TODAY, amount, methodVal, 'expected', eventId, who, ref, notes)
+        appendActivity(ev.org_id, `Public monetary ${transferState === 'sent' ? 'transfer reported' : 'pledge'}: ₦${amount.toLocaleString()} for ${ev.name}`, 'money')
+      })
+
+      const org = db.prepare('SELECT name, email, currency, bank_json FROM organisations WHERE id = ?').get(ev.org_id)
+      let rawB = {}
+      try {
+        rawB = JSON.parse(org?.bank_json || '{}')
+      } catch {
+        rawB = {}
+      }
+      const evFund = rawB.eventFunding && typeof rawB.eventFunding === 'object' ? rawB.eventFunding : {}
+      const finRows = db.prepare('SELECT amount, status FROM financial_records WHERE org_id = ? AND event_id = ?').all(ev.org_id, eventId)
+      const funding = computeFundingSummary(evFund[eventId], finRows)
+
+      void sendFinancialNotificationEmail({
+        orgEmail: org?.email || process.env.BREVO_SENDER_EMAIL,
+        orgName: org?.name,
+        amount,
+        currency: org?.currency || 'NGN',
+        method: methodVal,
+        status: 'expected',
+        donorName: who,
+        note: notes,
+      })
+
+      return sendJson(res, 201, { id: newId, funding })
     }
 
     if ((m = pathname.match(/^\/api\/public\/events\/([^/]+)\/pledge$/)) && method === 'POST') {
@@ -995,6 +1127,13 @@ const server = http.createServer(async (req, res) => {
       if (body.flyerUrl !== undefined) nextBank.flyerUrl = body.flyerUrl
       if (body.eventFlyers && typeof body.eventFlyers === 'object') {
         nextBank.eventFlyers = { ...(nextBank.eventFlyers || {}), ...body.eventFlyers }
+      }
+      if (body.eventFunding && typeof body.eventFunding === 'object') {
+        const mergedFunding = { ...(nextBank.eventFunding || {}), ...body.eventFunding }
+        for (const [k, v] of Object.entries(mergedFunding)) {
+          if (!v || !(Number(v.target) > 0)) delete mergedFunding[k]
+        }
+        nextBank.eventFunding = mergedFunding
       }
       if (body.verificationProof && typeof body.verificationProof === 'object') {
         nextBank.verificationProof = body.verificationProof

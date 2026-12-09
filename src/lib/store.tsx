@@ -58,6 +58,7 @@ const initial = (): State => ({
     logoUrl: '',
     flyerUrl: '',
     eventFlyers: {},
+    eventFunding: {},
     verificationProof: { ...EMPTY_VERIFICATION_PROOF },
     notifPrefs: { pledge: true, volunteer: true, late: true, change: true, digest: false },
     plan: { tier: 'free', status: 'active', sponsoredBy: null },
@@ -80,6 +81,16 @@ const initial = (): State => ({
 })
 
 export interface ReqStats { pledged: number; received: number; stillNeeded: number; surplus: number; toReceive: number }
+export interface EventFundingSummary {
+  target: number
+  tracking: D.FundingTrackingMode
+  note: string
+  received: number
+  expected: number
+  pledged: number
+  stillNeeded: number
+  count: number
+}
 
 function build(
   s: State,
@@ -132,9 +143,22 @@ function build(
     const fills = rs.map((r) => roleFill(r.id))
     return { needed: fills.reduce((a, f) => a + f.needed, 0), confirmed: fills.reduce((a, f) => a + f.confirmed, 0), pending: fills.reduce((a, f) => a + f.pending, 0) }
   }
+  const eventFundingSummary = (eventId: string): EventFundingSummary => {
+    const ev = s.events.find((x) => x.id === eventId)
+    const cfg = s.org.eventFunding?.[eventId]
+    const target = Math.max(0, Number(ev?.fundingTarget ?? cfg?.target ?? 0) || 0)
+    const tracking: D.FundingTrackingMode = (ev?.fundingTracking ?? cfg?.tracking) === 'received_only' ? 'received_only' : 'pledged_and_received'
+    const note = String(ev?.fundingNote ?? cfg?.note ?? '')
+    const active = s.financials.filter((f) => f.eventId === eventId && f.status !== 'adjusted')
+    const received = active.filter((f) => f.status === 'received').reduce((a, f) => a + Number(f.amount || 0), 0)
+    const expected = active.filter((f) => f.status === 'expected').reduce((a, f) => a + Number(f.amount || 0), 0)
+    const pledged = received + expected
+    const effective = tracking === 'received_only' ? received : pledged
+    return { target, tracking, note, received, expected, pledged, stillNeeded: Math.max(target - effective, 0), count: active.length }
+  }
 
   return {
-    ...s, orgId, isDemo, authReady, currentUser, setCurrentUser, refreshWorkspace, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers,
+    ...s, orgId, isDemo, authReady, currentUser, setCurrentUser, refreshWorkspace, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers, eventFundingSummary,
     eventName: (id: string) => s.events.find((e) => e.id === id)?.name ?? 'Whole programme',
     // ----- contributions
     addPledge: (p: { reqId: string; who: string; phone: string; qty: number; source: 'public' | 'organiser'; delivery?: string; anonymous?: boolean; autoConfirm?: boolean; received?: number }) => {
@@ -244,21 +268,47 @@ function build(
       const copied = copyFrom && copyReqs ? s.requirements.filter((r) => r.eventId === copyFrom).map((r) => ({ ...r, id: makeId('r'), eventId: id })) : []
       const rolesCopied = copyFrom && copyRoles ? s.vroles.filter((r) => r.eventId === copyFrom).map((r) => ({ ...r, id: makeId('v'), eventId: id })) : []
       const nextEventFlyers = e.flyerUrl ? { ...(s.org.eventFlyers || {}), [id]: e.flyerUrl } : s.org.eventFlyers
+      const hasFunding = e.fundingTarget !== undefined || e.fundingTracking !== undefined || e.fundingNote !== undefined
+      const nextEventFunding = hasFunding ? { ...(s.org.eventFunding || {}) } : undefined
+      if (nextEventFunding) {
+        if (Number(e.fundingTarget) > 0) {
+          nextEventFunding[id] = { target: Number(e.fundingTarget), tracking: e.fundingTracking || 'pledged_and_received', note: e.fundingNote || '' }
+        } else {
+          delete nextEventFunding[id]
+        }
+      }
       upd((st) => ({
         ...st,
-        org: e.flyerUrl ? { ...st.org, eventFlyers: { ...(st.org.eventFlyers || {}), [id]: e.flyerUrl! } } : st.org,
+        org:
+          e.flyerUrl || nextEventFunding
+            ? {
+                ...st.org,
+                ...(e.flyerUrl ? { eventFlyers: { ...(st.org.eventFlyers || {}), [id]: e.flyerUrl! } } : {}),
+                ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
+              }
+            : st.org,
         events: [...st.events, { ...e, id }].sort((a, b) => a.date.localeCompare(b.date)),
         requirements: [...st.requirements, ...copied],
         vroles: [...st.vroles, ...rolesCopied],
       }), `Event created: ${e.name}`, 'event')
       withSbOrg(async (orgId) => {
         await sbAddEvent(orgId, id, e)
-        if (e.flyerUrl) await sbUpdateOrg(orgId, { eventFlyers: nextEventFlyers })
+        if (e.flyerUrl || nextEventFunding) {
+          await sbUpdateOrg(orgId, {
+            ...(e.flyerUrl ? { eventFlyers: nextEventFlyers } : {}),
+            ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
+          })
+        }
         for (const r of copied) await sbAddRequirement(orgId, r.id, r)
         for (const vr of rolesCopied) await sbAddVRole(orgId, vr.id, vr)
       })
       void syncApi('/api/events', 'POST', { event: { ...e, id }, copyFrom, copyRoles, copyReqs })
-      if (e.flyerUrl && import.meta.env.DEV) void syncApi('/api/org', 'PATCH', { eventFlyers: nextEventFlyers })
+      if ((e.flyerUrl || nextEventFunding) && import.meta.env.DEV) {
+        void syncApi('/api/org', 'PATCH', {
+          ...(e.flyerUrl ? { eventFlyers: nextEventFlyers } : {}),
+          ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
+        })
+      }
       return id
     },
     updateEvent: (id: string, patch: Partial<D.IftarEvent>) => {
@@ -266,17 +316,48 @@ function build(
       if (!old) return 0
       const affected = patch.date && patch.date !== old.date ? s.contributions.filter((c) => c.eventId === id && c.status !== 'withdrawn').length : 0
       const nextEventFlyers = patch.flyerUrl !== undefined ? { ...(s.org.eventFlyers || {}), [id]: patch.flyerUrl } : undefined
+      const hasFundingPatch = patch.fundingTarget !== undefined || patch.fundingTracking !== undefined || patch.fundingNote !== undefined
+      const nextEventFunding = hasFundingPatch ? { ...(s.org.eventFunding || {}) } : undefined
+      if (nextEventFunding) {
+        const nextTarget = Number(patch.fundingTarget ?? old.fundingTarget ?? nextEventFunding[id]?.target ?? 0)
+        if (nextTarget > 0) {
+          nextEventFunding[id] = {
+            target: nextTarget,
+            tracking: patch.fundingTracking ?? old.fundingTracking ?? nextEventFunding[id]?.tracking ?? 'pledged_and_received',
+            note: patch.fundingNote ?? old.fundingNote ?? nextEventFunding[id]?.note ?? '',
+          }
+        } else {
+          delete nextEventFunding[id]
+        }
+      }
       upd((st) => ({
         ...st,
-        org: nextEventFlyers ? { ...st.org, eventFlyers: { ...(st.org.eventFlyers || {}), [id]: patch.flyerUrl! } } : st.org,
+        org:
+          nextEventFlyers || nextEventFunding
+            ? {
+                ...st.org,
+                ...(nextEventFlyers ? { eventFlyers: { ...(st.org.eventFlyers || {}), [id]: patch.flyerUrl! } } : {}),
+                ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
+              }
+            : st.org,
         events: st.events.map((e) => (e.id === id ? { ...e, ...patch } : e)),
       }), `${old.name} updated${affected ? `. ${affected} pledges flagged for review` : ''}`, 'event')
       withSbOrg(async (orgId) => {
         await sbUpdateEvent(orgId, id, patch)
-        if (nextEventFlyers) await sbUpdateOrg(orgId, { eventFlyers: nextEventFlyers })
+        if (nextEventFlyers || nextEventFunding) {
+          await sbUpdateOrg(orgId, {
+            ...(nextEventFlyers ? { eventFlyers: nextEventFlyers } : {}),
+            ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
+          })
+        }
       })
       void syncApi(`/api/events/${encodeURIComponent(id)}`, 'PATCH', patch)
-      if (nextEventFlyers && import.meta.env.DEV) void syncApi('/api/org', 'PATCH', { eventFlyers: nextEventFlyers })
+      if ((nextEventFlyers || nextEventFunding) && import.meta.env.DEV) {
+        void syncApi('/api/org', 'PATCH', {
+          ...(nextEventFlyers ? { eventFlyers: nextEventFlyers } : {}),
+          ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
+        })
+      }
       return affected
     },
     addProgramme: (p: Omit<D.Programme, 'id'>) => {

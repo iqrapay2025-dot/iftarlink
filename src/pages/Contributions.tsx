@@ -357,7 +357,7 @@ export function FinancialPanel() {
         <Stat label="Cash received" value={formatMoney(sum(rec.filter((f) => f.method === 'cash')), st.org.currency, st.org.locale)} sub={`Expected, not counted: ${formatMoney(sum(st.financials.filter((f) => f.status === 'expected')), st.org.currency, st.org.locale)}`} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <Alert tone="info">Financial records are private to authorised members. Expected money is never added to “received”.</Alert>
+        <Alert tone="info">Financial records are private to authorised members. Expected donations from the public page stay unconfirmed until you mark them received.</Alert>
         <Button onClick={() => setAdd(true)}><Plus size={16} />Record contribution</Button>
       </div>
       {st.financials.length === 0 ? (
@@ -368,13 +368,20 @@ export function FinancialPanel() {
             {st.financials.map((f) => (
               <tr key={f.id}>
                 <td className="whitespace-nowrap">{fmtDate(f.date)}</td>
-                <td><span className="font-semibold">{f.who || 'Anonymous'}</span>{f.ref && <span className="block text-xs text-muted">{f.ref}</span>}</td>
+                <td><span className="font-semibold">{f.who || 'Anonymous'}</span>{(f.ref || f.source === 'public') && <span className="block text-xs text-muted">{[f.source === 'public' ? 'Via public page' : '', f.ref].filter(Boolean).join(' · ')}</span>}</td>
                 <td><span className="inline-flex items-center gap-1.5 whitespace-nowrap">{f.method === 'bank' ? <Landmark size={15} /> : <Banknote size={15} />}{f.method === 'bank' ? 'Bank transfer' : 'Cash'}</span></td>
                 <td className="text-muted whitespace-nowrap">{st.eventName(f.eventId === 'all' ? '' : f.eventId)}</td>
                 <td className={cn('tabular-nums font-semibold whitespace-nowrap', f.status === 'adjusted' ? 'text-muted line-through' : f.status === 'expected' && 'text-muted')}>{formatMoney(f.amount, st.org.currency, st.org.locale)}</td>
                 <td><StatusBadge status={f.status} /></td>
-                <td className="text-right"><Menu items={[...(f.status === 'expected' ? [{ label: 'Confirm money received', onClick: () => setConfirm(f.id) }] : []), ...(f.status === 'received' ? [{ label: 'Adjust or reverse', danger: true, onClick: () => setAdj(f.id) }] : []), { label: 'View note', onClick: () => toast(f.note || 'No note on this record') }]}
-                  trigger={<span aria-label="Actions" className="p-1.5 rounded-md hover:bg-ivory-200 block"><MoreHorizontal size={18} /></span>} /></td>
+                <td className="text-right">
+                  <div className="inline-flex items-center justify-end gap-1">
+                    {f.status === 'expected' && (
+                      <Button size="sm" variant="secondary" onClick={() => setConfirm(f.id)}>Confirm</Button>
+                    )}
+                    <Menu items={[...(f.status === 'expected' ? [{ label: 'Confirm money received', onClick: () => setConfirm(f.id) }] : []), ...(f.status === 'received' ? [{ label: 'Adjust or reverse', danger: true, onClick: () => setAdj(f.id) }] : []), { label: 'View note', onClick: () => toast(f.note || 'No note on this record') }]}
+                      trigger={<span aria-label="Actions" className="p-1.5 rounded-md hover:bg-ivory-200 block"><MoreHorizontal size={18} /></span>} />
+                  </div>
+                </td>
               </tr>
             ))}
           </Table>
