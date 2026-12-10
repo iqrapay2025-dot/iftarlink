@@ -1,4 +1,4 @@
-import { checkRateLimit, parseBody } from './_auth.mjs'
+import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
 import { sendVolunteerNotificationEmail } from '../email.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
@@ -59,6 +59,7 @@ export default async function handler(req, res) {
       volunteerPhone: phone,
       volunteerEmail: email,
       roleNames: validRoles.map((r) => r.name),
+      appUrl: getOrigin(req),
     })
 
     return res.status(201).json({ ok: true })

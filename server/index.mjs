@@ -527,7 +527,7 @@ const server = http.createServer(async (req, res) => {
       if (!name || !/^\S+@\S+\.\S+$/.test(email) || message.length < 10) {
         return sendJson(res, 400, { error: 'Provide your name, a valid email, and a short message' })
       }
-      const emailRes = await sendContactFormEmail({ name, org, email, message })
+      const emailRes = await sendContactFormEmail({ name, org, email, message, appUrl: getRequestOrigin(req) })
       return sendJson(res, 200, { ok: true, emailSent: emailRes.sent })
     }
 
@@ -771,6 +771,7 @@ const server = http.createServer(async (req, res) => {
             status: 'expected',
             donorName: who,
             note: notes,
+            appUrl: getRequestOrigin(req),
           })
           return sendJson(res, 201, { id: inserted.id, funding })
         }
@@ -807,6 +808,7 @@ const server = http.createServer(async (req, res) => {
         status: 'expected',
         donorName: who,
         note: notes,
+        appUrl: getRequestOrigin(req),
       })
 
       return sendJson(res, 201, { id: newId, funding })
@@ -877,6 +879,7 @@ const server = http.createServer(async (req, res) => {
             donorPhone: phone || email,
             delivery,
             source: 'public',
+            appUrl: getRequestOrigin(req),
           })
           return sendJson(res, 201, { id: inserted.id, manageToken: inserted.manage_token })
         }
@@ -907,6 +910,7 @@ const server = http.createServer(async (req, res) => {
         donorPhone: phone || email,
         delivery: result.delivery,
         source: 'public',
+        appUrl: getRequestOrigin(req),
       })
       return sendJson(res, 201, { id: result.id })
     }
@@ -963,6 +967,7 @@ const server = http.createServer(async (req, res) => {
             volunteerPhone: phone,
             volunteerEmail,
             roleNames: validRoles.map((vr) => vr.name),
+            appUrl: getRequestOrigin(req),
           })
           return sendJson(res, 201, { ok: true })
         }
@@ -996,6 +1001,7 @@ const server = http.createServer(async (req, res) => {
         volunteerPhone: phone,
         volunteerEmail,
         roleNames,
+        appUrl: getRequestOrigin(req),
       })
       return sendJson(res, 201, { ok: true })
     }
@@ -1621,6 +1627,7 @@ const server = http.createServer(async (req, res) => {
         donorPhone: b.phone || '',
         delivery: b.delivery || 'Drop-off at the centre',
         source: b.source || 'organiser',
+        appUrl: b.appUrl || getRequestOrigin(req),
       })
       return sendJson(res, 201, { id })
     }
@@ -1695,6 +1702,7 @@ const server = http.createServer(async (req, res) => {
         status: b.status || 'received',
         donorName: String(b.who).trim(),
         note: b.note || '',
+        appUrl: b.appUrl || getRequestOrigin(req),
       })
       return sendJson(res, 201, { id })
     }
@@ -1822,6 +1830,7 @@ const server = http.createServer(async (req, res) => {
         volunteerPhone: b.phone || '',
         volunteerEmail: b.email || '',
         roleNames,
+        appUrl: b.appUrl || getRequestOrigin(req),
       })
       return sendJson(res, 201, { ok: true })
     }

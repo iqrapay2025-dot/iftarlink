@@ -1,4 +1,4 @@
-import { parseBody, requireActiveOrgMember } from './_auth.mjs'
+import { getOrigin, parseBody, requireActiveOrgMember } from './_auth.mjs'
 import { sendFinancialNotificationEmail } from '../email.mjs'
 import { isSupabaseAdminConfigured } from '../supabaseAdmin.mjs'
 
@@ -31,6 +31,7 @@ export default async function handler(req, res) {
       status: b.status || 'received',
       donorName: String(b.who || '').trim() || 'Anonymous contributor',
       note: b.note || '',
+      appUrl: b.appUrl || getOrigin(req),
     })
     return res.status(201).json({ id: b.id || null, emailSent: emailRes.sent })
   } catch (err) {

@@ -1,4 +1,4 @@
-import { checkRateLimit, parseBody } from './_auth.mjs'
+import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
 import { sendPledgeNotificationEmail } from '../email.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
@@ -69,6 +69,7 @@ export default async function handler(req, res) {
       donorPhone: phone || email,
       delivery,
       source: 'public',
+      appUrl: getOrigin(req),
     })
 
     return res.status(201).json({ id: inserted.id, manageToken: inserted.manage_token })

@@ -1,4 +1,4 @@
-import { parseBody, requireActiveOrgMember } from './_auth.mjs'
+import { getOrigin, parseBody, requireActiveOrgMember } from './_auth.mjs'
 import { sendVolunteerNotificationEmail } from '../email.mjs'
 import { isSupabaseAdminConfigured } from '../supabaseAdmin.mjs'
 
@@ -27,6 +27,7 @@ export default async function handler(req, res) {
       volunteerPhone: b.phone || '',
       volunteerEmail: b.email || '',
       roleNames: Array.isArray(b.roleNames) ? b.roleNames : [],
+      appUrl: b.appUrl || getOrigin(req),
     })
     return res.status(201).json({ ok: true, emailSent: emailRes.sent })
   } catch (err) {

@@ -1,9 +1,17 @@
 import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {
+  emailLayout,
+  resolveLogoUrl,
+  sendContactFormEmail,
+  sendFinancialNotificationEmail,
+  sendPledgeNotificationEmail,
+  sendVolunteerNotificationEmail,
+} from '../server/email.mjs'
 
 const TEST_PORT = 8799
 const BASE_URL = `http://127.0.0.1:${TEST_PORT}`
@@ -470,5 +478,91 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
     assert.equal(e15Appeal.completed, false)
     const afterStr = JSON.stringify(discAfter.json)
     assert.ok(!afterStr.includes('Private Financial Donor QA'))
+  })
+
+  it('10. Email logo URL resolution & HTML templates always render IftarLink logo with dimensions', async () => {
+    assert.equal(resolveLogoUrl(), 'https://iftarlink.vercel.app/logo-dark.png')
+    assert.equal(resolveLogoUrl('http://localhost:8443'), 'https://iftarlink.vercel.app/logo-dark.png')
+    assert.equal(resolveLogoUrl('https://iftarlink.vercel.app/app/settings'), 'https://iftarlink.vercel.app/logo-dark.png')
+    assert.equal(resolveLogoUrl('https://custom.iftarlink.org/e/123'), 'https://custom.iftarlink.org/logo-dark.png')
+
+    const rendered = emailLayout({ badge: 'New Pledge', title: 'Test Pledge', bodyHtml: '<p>Hi</p>' })
+    assert.ok(rendered.includes('<img src="https://iftarlink.vercel.app/logo-dark.png" alt="IftarLink" width="56" height="36"'))
+
+    const templates = ['confirm-signup.html', 'invite-user.html', 'magic-link.html', 'reset-password.html']
+    for (const file of templates) {
+      const html = readFileSync(path.join(process.cwd(), 'supabase', 'email-templates', file), 'utf8')
+      assert.ok(html.includes('https://iftarlink.vercel.app/logo-dark.png'), `${file} must reference live HTTPS logo`)
+      assert.ok(html.includes('width="56" height="36"'), `${file} must specify explicit width and height`)
+    }
+
+    const origFetch = global.fetch
+    const prevKey = process.env.BREVO_API_KEY
+    const prevSender = process.env.BREVO_SENDER_EMAIL
+    const prevDisable = process.env.IFTARLINK_DISABLE_EMAIL
+    const sentBodies = []
+
+    try {
+      process.env.BREVO_API_KEY = 'test-key'
+      process.env.BREVO_SENDER_EMAIL = 'noreply@iftarlink.org'
+      process.env.IFTARLINK_DISABLE_EMAIL = '0'
+      global.fetch = async (_url, init) => {
+        sentBodies.push(JSON.parse(init.body))
+        return new Response(JSON.stringify({ messageId: 'msg_test' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+
+      await sendPledgeNotificationEmail({
+        orgEmail: 'mosque@example.org',
+        orgName: 'Masjid Al-Noor',
+        eventName: 'Night 15 Iftar',
+        item: 'Basmati Rice',
+        qty: 5,
+        unit: 'bags',
+        donorName: 'Aisha',
+        appUrl: 'http://localhost:8443',
+      })
+      await sendFinancialNotificationEmail({
+        orgEmail: 'mosque@example.org',
+        orgName: 'Masjid Al-Noor',
+        amount: 50000,
+        currency: 'NGN',
+        method: 'bank',
+        status: 'expected',
+        donorName: 'Bilal',
+      })
+      await sendVolunteerNotificationEmail({
+        orgEmail: 'mosque@example.org',
+        orgName: 'Masjid Al-Noor',
+        volunteerName: 'Zayd',
+        volunteerPhone: '+2348000000000',
+        volunteerEmail: 'zayd@example.org',
+        roleNames: ['Serving & Hospitality'],
+      })
+      await sendContactFormEmail({
+        name: 'Coordinator',
+        org: 'Ummah Centre',
+        email: 'coord@example.org',
+        message: 'Testing pilot support message.',
+      })
+
+      assert.equal(sentBodies.length, 5)
+      for (const payload of sentBodies) {
+        assert.ok(
+          payload.htmlContent.includes('<img src="https://iftarlink.vercel.app/logo-dark.png" alt="IftarLink" width="56" height="36"'),
+          `Email "${payload.subject}" must include crisp HTTPS logo image`,
+        )
+      }
+    } finally {
+      global.fetch = origFetch
+      if (prevKey === undefined) delete process.env.BREVO_API_KEY
+      else process.env.BREVO_API_KEY = prevKey
+      if (prevSender === undefined) delete process.env.BREVO_SENDER_EMAIL
+      else process.env.BREVO_SENDER_EMAIL = prevSender
+      if (prevDisable === undefined) delete process.env.IFTARLINK_DISABLE_EMAIL
+      else process.env.IFTARLINK_DISABLE_EMAIL = prevDisable
+    }
   })
 })

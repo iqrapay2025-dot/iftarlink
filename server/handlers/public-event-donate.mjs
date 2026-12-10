@@ -1,4 +1,4 @@
-import { checkRateLimit, parseBody } from './_auth.mjs'
+import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
 import { sendFinancialNotificationEmail } from '../email.mjs'
 import { computeFundingSummary } from '../fundingSummary.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
@@ -98,6 +98,7 @@ export default async function handler(req, res) {
       status: 'expected',
       donorName: who,
       note: notes,
+      appUrl: getOrigin(req),
     })
 
     return res.status(201).json({ id: inserted.id, funding })

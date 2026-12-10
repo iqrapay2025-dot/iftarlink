@@ -42,12 +42,39 @@ function isValidEmail(email) {
   return s.includes('@') && /^\S+@\S+\.\S+$/.test(s)
 }
 
-function resolveLogoUrl(appUrl) {
+const DEFAULT_PUBLIC_ORIGIN = 'https://iftarlink.vercel.app'
+
+function extractHttpsOrigin(candidate) {
+  const raw = String(candidate || '').trim()
+  if (!raw) return ''
+  try {
+    const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
+    const parsed = new URL(normalized)
+    if (parsed.protocol !== 'https:') return ''
+    const host = parsed.hostname.toLowerCase()
+    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0') return ''
+    return parsed.origin
+  } catch {
+    return ''
+  }
+}
+
+export function resolveLogoUrl(appUrl) {
   const custom = String(process.env.EMAIL_LOGO_URL || '').trim()
-  if (custom) return custom
-  const base = String(appUrl || '').trim().replace(/\/+$/, '')
-  if (base.startsWith('https://')) return `${base}/logo-dark.png`
-  return ''
+  if (custom) {
+    try {
+      const parsed = new URL(custom)
+      if (parsed.protocol === 'https:') return parsed.toString()
+    } catch {
+      // Ignore invalid EMAIL_LOGO_URL
+    }
+  }
+  const origin =
+    extractHttpsOrigin(process.env.APP_URL || process.env.SITE_URL) ||
+    extractHttpsOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL) ||
+    extractHttpsOrigin(appUrl) ||
+    DEFAULT_PUBLIC_ORIGIN
+  return `${origin}/logo-dark.png`
 }
 
 function detailTable(rows) {
@@ -93,10 +120,10 @@ function ctaButton(label, href) {
     </table>`
 }
 
-function emailLayout({ badge, title, preheader, bodyHtml, appUrl, footerNote }) {
+export function emailLayout({ badge, title, preheader, bodyHtml, appUrl, footerNote }) {
   const logoUrl = resolveLogoUrl(appUrl)
   const brandHeader = logoUrl
-    ? `<img src="${esc(logoUrl)}" alt="IftarLink" height="28" style="display:block;height:28px;width:auto;border:0;" />`
+    ? `<img src="${esc(logoUrl)}" alt="IftarLink" width="56" height="36" style="display:block;width:56px;height:36px;border:0;outline:none;text-decoration:none;color:#ffffff;font-size:18px;font-weight:700;" />`
     : `<table role="presentation" cellpadding="0" cellspacing="0">
          <tr>
            <td style="width:28px;height:28px;border-radius:8px;background-color:#17714a;border:1px solid #86f0b4;text-align:center;vertical-align:middle;font-size:15px;color:#86f0b4;font-weight:700;">&#9790;</td>
@@ -262,7 +289,7 @@ export async function sendCommitteeInviteEmail({ toEmail, toName, orgName, roleN
   })
 }
 
-export async function sendPledgeNotificationEmail({ orgEmail, orgName, eventName, item, qty, unit, donorName, donorPhone, delivery, source }) {
+export async function sendPledgeNotificationEmail({ orgEmail, orgName, eventName, item, qty, unit, donorName, donorPhone, delivery, source, appUrl }) {
   const target = orgEmail || process.env.BREVO_SENDER_EMAIL
   if (!isValidEmail(target)) return { sent: false, reason: 'no_org_email' }
 
@@ -278,6 +305,7 @@ export async function sendPledgeNotificationEmail({ orgEmail, orgName, eventName
       badge: 'New Pledge',
       title: `${qtyText} of ${item}`,
       preheader: `${donorName || 'A contributor'} pledged ${qtyText} of ${item} for ${ev}.`,
+      appUrl,
       footerNote: 'Log into your Contributions dashboard to confirm receipt once items arrive.',
       bodyHtml: `
         <p style="margin:0 0 14px;">Assalamu alaikum ${esc(org)},</p>
@@ -296,7 +324,7 @@ export async function sendPledgeNotificationEmail({ orgEmail, orgName, eventName
   })
 }
 
-export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount, currency, method, status, donorName, note }) {
+export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount, currency, method, status, donorName, note, appUrl }) {
   const target = orgEmail || process.env.BREVO_SENDER_EMAIL
   if (!isValidEmail(target)) return { sent: false, reason: 'no_org_email' }
 
@@ -314,6 +342,7 @@ export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount
       badge: status === 'received' ? 'Funds Received' : 'Expected Funds',
       title: `${formatted} — ${statusLabel}`,
       preheader: `Financial contribution of ${formatted} from ${donorName || 'Anonymous'} (${statusLabel}).`,
+      appUrl,
       footerNote: 'View and reconcile all contributions inside your Financials tab.',
       bodyHtml: `
         <p style="margin:0 0 14px;">Assalamu alaikum ${esc(org)},</p>
@@ -331,7 +360,7 @@ export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount
   })
 }
 
-export async function sendVolunteerNotificationEmail({ orgEmail, orgName, volunteerName, volunteerPhone, volunteerEmail, roleNames }) {
+export async function sendVolunteerNotificationEmail({ orgEmail, orgName, volunteerName, volunteerPhone, volunteerEmail, roleNames, appUrl }) {
   const org = orgName || 'Organiser'
   const roles = Array.isArray(roleNames) && roleNames.length ? roleNames.join(', ') : 'Iftar support'
   const target = orgEmail || process.env.BREVO_SENDER_EMAIL
@@ -346,6 +375,7 @@ export async function sendVolunteerNotificationEmail({ orgEmail, orgName, volunt
           badge: 'Volunteer Signup',
           title: `${volunteerName} offered to help`,
           preheader: `${volunteerName} signed up for: ${roles}.`,
+          appUrl,
           footerNote: 'Confirm or assign shifts inside your Volunteers dashboard.',
           bodyHtml: `
             <p style="margin:0 0 14px;">Assalamu alaikum ${esc(org)},</p>
@@ -372,6 +402,7 @@ export async function sendVolunteerNotificationEmail({ orgEmail, orgName, volunt
           badge: 'Confirmation',
           title: 'Thank you for volunteering!',
           preheader: `We received your volunteer signup with ${org}.`,
+          appUrl,
           footerNote: `The ${org} organising committee will contact you shortly.`,
           bodyHtml: `
             <p style="margin:0 0 14px;">Assalamu alaikum ${esc(volunteerName)},</p>
@@ -535,7 +566,7 @@ export async function sendLeadershipEndorsementEmail({ toEmail, toName, orgName,
   })
 }
 
-export async function sendContactFormEmail({ name, org, email, message }) {
+export async function sendContactFormEmail({ name, org, email, message, appUrl }) {
   const target = process.env.SUPPORT_EMAIL || 'iftarlink@gmail.com'
   if (!isValidEmail(target)) return { sent: false, reason: 'no_support_email' }
   return sendBrevoEmail({
@@ -546,6 +577,7 @@ export async function sendContactFormEmail({ name, org, email, message }) {
       badge: 'Contact Form',
       title: 'New Pilot / Support Inquiry',
       preheader: `${name} sent a message via the IftarLink contact page.`,
+      appUrl,
       footerNote: `Reply directly to ${email}.`,
       bodyHtml: `
         ${detailTable([
