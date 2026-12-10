@@ -923,9 +923,10 @@ export async function sbSaveRoles(orgId: string, roles: D.Role[]) {
   logErr('saveRoles', error)
 }
 
-export async function sbLogActivity(orgId: string, text: string, kind: D.Activity['kind']) {
+export async function sbLogActivity(orgId: string, text: string, kind: D.Activity['kind'], id?: string) {
   if (!supabase || !isUuid(orgId)) return
   const { error } = await supabase.from('activity_logs').insert({
+    ...(id && isUuid(id) ? { id } : {}),
     organisation_id: orgId,
     kind,
     action_summary: text,

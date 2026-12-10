@@ -110,10 +110,11 @@ function build(
   setCurrentUser: (u: { name: string; email: string } | null) => void,
 ) {
   const today = () => D.todayIso(s.org.timezone)
-  const log = (text: string, kind: D.Activity['kind']) => (st: State): State => ({ ...st, activity: [{ id: 'a' + Math.random(), text, time: 'Just now', kind }, ...st.activity] })
+  const log = (text: string, kind: D.Activity['kind'], id = makeId('a')) => (st: State): State => ({ ...st, activity: [{ id, text, time: 'Just now', kind }, ...st.activity] })
   const upd = (f: (s: State) => State, text?: string, kind?: D.Activity['kind']) => {
-    set((st) => (text ? log(text, kind!)(f(st)) : f(st)))
-    if (text && kind) withSbOrg((orgId) => sbLogActivity(orgId, text, kind))
+    const actId = text && kind ? makeId('a') : ''
+    set((st) => (text && kind ? log(text, kind, actId)(f(st)) : f(st)))
+    if (text && kind) withSbOrg((orgId) => sbLogActivity(orgId, text, kind, actId))
   }
 
   const statsFor = (r: D.Requirement): ReqStats => {
@@ -599,6 +600,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const remote = await fetchSupabaseWorkspace(oid).catch(() => null)
     if (remote) setS(remote)
   }, [])
+
+  useEffect(() => {
+    if (!isSupabaseEnabled || !orgId) return
+    let lastSync = 0
+    const syncNow = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastSync < 15_000) return
+      lastSync = now
+      void refreshWorkspace()
+    }
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncNow()
+    }
+    const onFocus = () => syncNow()
+    document.addEventListener('visibilitychange', onVis)
+    window.addEventListener('focus', onFocus)
+    const timer = window.setInterval(syncNow, 45_000)
+    return () => {
+      document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener('focus', onFocus)
+      window.clearInterval(timer)
+    }
+  }, [orgId, refreshWorkspace])
 
   useEffect(() => {
     let active = true

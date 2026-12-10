@@ -52,6 +52,17 @@ export default async function handler(req, res) {
     const { error: insErr } = await sb.from('volunteer_signups').insert(rows)
     if (insErr) return res.status(500).json({ error: insErr.message })
 
+    try {
+      await sb.from('activity_logs').insert({
+        organisation_id: evRow.organisation_id,
+        kind: 'volunteer',
+        action_summary: `${name} registered interest in volunteering`,
+        affected_record_type: 'volunteer_signup',
+      })
+    } catch {
+      // Activity log failure should not block signup response
+    }
+
     await sendVolunteerNotificationEmail({
       orgEmail: org?.email,
       orgName: org?.name,

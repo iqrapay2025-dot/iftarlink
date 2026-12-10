@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { LayoutDashboard, CalendarRange, CalendarDays, HandCoins, Repeat, Users, Truck, Settings, Menu as MenuIcon, X, ChevronsUpDown, LogOut, ExternalLink, Bell, ShieldCheck } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { LayoutDashboard, CalendarRange, CalendarDays, HandCoins, Repeat, Users, Truck, Settings, Menu as MenuIcon, X, ChevronsUpDown, LogOut, ExternalLink, Bell, ShieldCheck, Check } from 'lucide-react'
 import { Link, match, navigate } from '../lib/router'
 import { syncApi } from '../lib/api'
 import { isSupabaseEnabled, sbSignOut } from '../lib/supabase'
@@ -20,11 +20,67 @@ export const NAV: NavItem[] = [
 ]
 const active = (path: string, n: NavItem) => (n.exact ? path === n.to : path.startsWith(n.to))
 
+const SEEN_NOTIF_PREFIX = 'iftarlink_seen_notifs_v1:'
+
+function readSeenIds(key: string): Set<string> {
+  if (typeof window === 'undefined') return new Set()
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return new Set()
+    const arr = JSON.parse(raw)
+    return Array.isArray(arr) ? new Set(arr.filter((v): v is string => typeof v === 'string')) : new Set()
+  } catch {
+    return new Set()
+  }
+}
+
+function writeSeenIds(key: string, ids: Set<string>) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(key, JSON.stringify([...ids].slice(-120)))
+  } catch {
+    // Ignore storage quota or private-mode restrictions
+  }
+}
+
 export function AppShell({ path, children }: { path: string; children: ReactNode }) {
   const [drawer, setDrawer] = useState(false)
-  const { org, events, programmes, activity, currentUser, setCurrentUser } = useStore()
+  const { org, orgId, events, programmes, activity, currentUser, setCurrentUser } = useStore()
   const ex = useExit(drawer, 230)
   const [notif, setNotif] = useState(false)
+  const seenKey = `${SEEN_NOTIF_PREFIX}${orgId || org.email || 'workspace'}`
+  const [seenIds, setSeenIds] = useState<Set<string>>(() => readSeenIds(seenKey))
+  const [justOpenedUnread, setJustOpenedUnread] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    setSeenIds(readSeenIds(seenKey))
+  }, [seenKey])
+
+  const unreadItems = useMemo(() => activity.filter((a) => !seenIds.has(a.id)), [activity, seenIds])
+  const unreadCount = unreadItems.length
+
+  const markAllSeen = () => {
+    if (activity.length === 0) return
+    const next = new Set(seenIds)
+    for (const a of activity) next.add(a.id)
+    setSeenIds(next)
+    writeSeenIds(seenKey, next)
+  }
+
+  const closeNotif = () => {
+    setNotif(false)
+    setJustOpenedUnread(new Set())
+  }
+
+  const toggleNotif = () => {
+    if (notif) {
+      closeNotif()
+      return
+    }
+    setJustOpenedUnread(new Set(unreadItems.map((a) => a.id)))
+    markAllSeen()
+    setNotif(true)
+  }
   useEffect(() => {
     if (!drawer) return
     document.documentElement.style.overflow = 'hidden'
@@ -99,19 +155,73 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
   )
   const notifMenu = (mobile = false) => (
     <div className="relative">
-      <button aria-label="Notifications" aria-expanded={notif} onClick={() => setNotif(!notif)}
-        className={cn('relative p-2 rounded-full', mobile ? 'text-white/85 hover:text-white hover:bg-white/10' : 'hover:bg-ivory-200 text-muted hover:text-ink')}>
+      <button
+        type="button"
+        aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+        aria-expanded={notif}
+        onClick={toggleNotif}
+        className={cn('relative p-2 rounded-full transition-colors', mobile ? 'text-white/85 hover:text-white hover:bg-white/10' : 'hover:bg-ivory-200 text-muted hover:text-ink')}
+      >
         <Bell size={18} />
-        <span className={cn('absolute top-1.5 right-1.5 size-2 rounded-full animate-pulse', mobile ? 'bg-gold-400' : 'bg-pine-600')} />
+        {unreadCount > 0 && (
+          <span data-testid="notif-beacon" className="absolute top-1.5 right-1.5 flex size-2.5" aria-hidden="true">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-gold-400 opacity-80" />
+            <span className={cn('relative inline-flex rounded-full size-2.5 bg-gold-400', !mobile && 'ring-1 ring-pine-900/25')} />
+          </span>
+        )}
       </button>
       {notif && (<>
-        <div className="fixed inset-0 z-20" onClick={() => setNotif(false)} />
-        <div className={cn('absolute right-0 mt-2 z-30 bg-white text-ink border border-sand-200 rounded-md shadow-pop anim-pop origin-top-right', mobile ? 'w-[min(calc(100vw-2rem),20rem)]' : 'w-80')}>
-          <p className="px-4 py-3 font-bold border-b border-sand-200">Recent activity</p>
+        <div className="fixed inset-0 z-20" onClick={closeNotif} />
+        <div className={cn('absolute right-0 mt-2 z-30 bg-white text-ink border border-sand-200 rounded-md shadow-pop anim-pop origin-top-right overflow-hidden', mobile ? 'w-[min(calc(100vw-2rem),21rem)]' : 'w-80')}>
+          <div className="px-4 py-3 border-b border-sand-200 flex items-center justify-between gap-2">
+            <p className="font-bold text-sm">Notifications</p>
+            {activity.length > 0 && (
+              unreadCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => { markAllSeen(); setJustOpenedUnread(new Set()) }}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-pine-700 hover:underline"
+                >
+                  <Check size={13} />Mark seen
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-pine-50 border border-pine-200 px-2 py-0.5 text-[11px] font-semibold text-pine-700">
+                  <Check size={11} />All seen
+                </span>
+              )
+            )}
+          </div>
           {activity.length === 0 ? (
             <p className="px-4 py-5 text-sm text-muted text-center">No recent activity yet.</p>
           ) : (
-            <ul className="max-h-80 overflow-y-auto no-scrollbar divide-y divide-sand-200">{activity.slice(0, 5).map((a) => <li key={a.id} className="px-4 py-2.5 text-sm hover:bg-ivory-50"><p className="leading-snug">{a.text}</p><p className="text-xs text-muted mt-0.5">{a.time}</p></li>)}</ul>
+            <ul className="max-h-80 overflow-y-auto no-scrollbar divide-y divide-sand-200">
+              {activity.slice(0, 8).map((a) => {
+                const isNew = justOpenedUnread.has(a.id) || !seenIds.has(a.id)
+                return (
+                  <li key={a.id} className={cn('px-4 py-2.5 text-sm transition-colors hover:bg-ivory-50', isNew && 'bg-gold-50/55')}>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="leading-snug min-w-0">{a.text}</p>
+                      {isNew ? (
+                        <span className="shrink-0 rounded-full bg-gold-100 text-gold-700 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">New</span>
+                      ) : (
+                        <span className="shrink-0 inline-flex items-center gap-0.5 text-[11px] text-faint">
+                          <Check size={11} />Seen
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted mt-0.5">{a.time}</p>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {activity.length > 0 && (
+            <div className="px-4 py-2.5 bg-ivory-50/80 border-t border-sand-200 flex items-center justify-between text-xs">
+              <span className="text-muted">{activity.length} total recorded</span>
+              <Link to="/app/settings?tab=log" onClick={closeNotif} className="font-semibold text-pine-700 hover:underline">
+                View full log
+              </Link>
+            </div>
           )}
         </div></>)}
     </div>

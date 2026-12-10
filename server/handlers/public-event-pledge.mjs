@@ -57,6 +57,18 @@ export default async function handler(req, res) {
 
     if (insErr) return res.status(500).json({ error: insErr.message })
 
+    try {
+      await sb.from('activity_logs').insert({
+        organisation_id: reqRow.organisation_id,
+        kind: 'pledge',
+        action_summary: `New public pledge: ${qty} ${reqRow.unit} of ${reqRow.item} for ${evRow.name}`,
+        affected_record_type: 'contribution',
+        affected_record_id: inserted.id,
+      })
+    } catch {
+      // Activity log failure should not block pledge response
+    }
+
     const { data: org } = await sb.from('organisations').select('name, email').eq('id', reqRow.organisation_id).maybeSingle()
     await sendPledgeNotificationEmail({
       orgEmail: org?.email,
