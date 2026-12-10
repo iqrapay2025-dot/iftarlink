@@ -203,21 +203,35 @@ export function ContributionsTable({ eventId }: { eventId?: string }) {
   const [rc, setRc] = useState<Contribution | null>(null); const [wd, setWd] = useState<Contribution | null>(null); const [cnl, setCnl] = useState<Contribution | null>(null); const [open, setOpen] = useState<Contribution | null>(null)
   const rows = useMemo(() => st.contributions.filter((c) => {
     const r = st.requirements.find((x) => x.id === c.reqId)
-    if (!r) return false
+    const itemLabel = r?.item ?? ''
     if (ev !== 'all' && c.eventId !== ev) return false
     if (status === 'awaiting' && c.status !== 'submitted') return false
     if (status === 'withdrawn' && c.status !== 'withdrawn') return false
     if (status === 'cancelled' && c.status !== 'cancelled') return false
     if (status === 'toreceive' && !(c.status !== 'withdrawn' && c.status !== 'cancelled' && c.received < c.qty)) return false
     if (status === 'received' && !(c.received >= c.qty && c.status !== 'withdrawn' && c.status !== 'cancelled')) return false
-    if (q && !(c.who + r.item).toLowerCase().includes(q.toLowerCase())) return false
+    if (q && !(c.who + itemLabel).toLowerCase().includes(q.toLowerCase())) return false
     return true
   }).sort((a, b) => st.events.findIndex((e) => e.id === a.eventId) - st.events.findIndex((e) => e.id === b.eventId)).slice(0, 80), [st.contributions, st.requirements, st.events, ev, status, q])
+  const pendingCount = useMemo(
+    () => st.contributions.filter((c) => c.status === 'submitted' && (ev === 'all' || c.eventId === ev)).length,
+    [st.contributions, ev],
+  )
   const upcomingFirst = st.events.filter((e) => e.status !== 'completed')
   const openFresh = open ? st.contributions.find((x) => x.id === open.id) ?? open : null
   return (
     <div>
-      <Alert tone="info" title="Pledges are promises, not receipts.">Quantities count as received only after you record them. Names and phone numbers below are private to organisers.</Alert>
+      {pendingCount > 0 ? (
+        <Alert
+          tone="warn"
+          title={`${pendingCount} ${pendingCount === 1 ? 'pledge is' : 'pledges are'} awaiting confirmation`}
+          action={status !== 'awaiting' ? <Button size="sm" onClick={() => setStatus('awaiting')}>Show awaiting only</Button> : <Button size="sm" variant="secondary" onClick={() => setStatus('all')}>Show all pledges</Button>}
+        >
+          Click <b>Accept pledge</b> on any awaiting pledge below to confirm the donor’s offer, then click <b>Record receipt</b> once items arrive.
+        </Alert>
+      ) : (
+        <Alert tone="info" title="Pledges are promises, not receipts.">Quantities count as received only after you record them. Names and phone numbers below are private to organisers.</Alert>
+      )}
       <div className="grid sm:flex flex-wrap items-center gap-2.5 my-4">
         <SearchInput value={q} onChange={setQ} placeholder="Search contributor or item" />
         {!eventId && <div className="w-full sm:w-48"><Select aria-label="Event" value={ev} onChange={(e) => setEv(e.target.value)}><option value="all">All events</option>{[...upcomingFirst, ...st.events.filter((e) => e.status === 'completed')].map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</Select></div>}
@@ -227,21 +241,37 @@ export function ContributionsTable({ eventId }: { eventId?: string }) {
         {rows.length === 0 ? <EmptyState title="No matching contributions" desc="Try a different filter, or record a pledge from an event’s requirements." /> : (
           <Table head={['Contributor (private)', 'Item', 'Event', 'Pledged', 'Received', 'Status', '']}>
             {rows.map((c) => {
-              const r = st.requirements.find((x) => x.id === c.reqId)!
+              const r = st.requirements.find((x) => x.id === c.reqId)
+              const itemLabel = r?.item ?? 'Food / supply item'
+              const unitLabel = r?.unit ?? 'units'
               const inactive = c.status === 'withdrawn' || c.status === 'cancelled'
               return (
                 <tr key={c.id} className={cn(inactive && 'opacity-60')}>
                   <td><button onClick={() => setOpen(c)} className="text-left"><span className="font-semibold flex items-center gap-1.5"><Lock size={12} className="text-faint" />{c.who}</span><span className="text-xs text-muted">{c.source === 'public' ? 'Via public page' : 'Recorded by organiser'}</span></button></td>
-                  <td>{r.item}</td><td className="whitespace-nowrap text-muted">{st.eventName(c.eventId).replace('Iftar · ', '')}</td>
-                  <td className="tabular-nums whitespace-nowrap">{fmt(c.qty)} {r.unit}</td>
+                  <td>{itemLabel}</td><td className="whitespace-nowrap text-muted">{st.eventName(c.eventId).replace('Iftar · ', '')}</td>
+                  <td className="tabular-nums whitespace-nowrap">{fmt(c.qty)} {unitLabel}</td>
                   <td className="tabular-nums whitespace-nowrap font-semibold">{fmt(c.received)}</td>
                   <td><div className="flex flex-col gap-1 items-start"><StatusBadge status={c.status} />{!inactive && <StatusBadge status={receiptStatus(c)} />}</div></td>
-                  <td className="text-right"><Menu items={[
-                    ...(c.status === 'submitted' ? [{ label: 'Confirm pledge', onClick: () => { st.updateContribution(c.id, { status: 'confirmed' }); toast('Pledge confirmed') } }] : []),
-                    ...(!inactive && c.received < c.qty ? [{ label: 'Record items received', onClick: () => setRc(c) }] : []),
-                    { label: 'View details & contact', onClick: () => setOpen(c) },
-                    ...(!inactive ? ['sep' as const, { label: 'Mark as withdrawn', danger: true, onClick: () => setWd(c) }, { label: 'Mark as cancelled', danger: true, onClick: () => setCnl(c) }] : []),
-                  ]} trigger={<span aria-label="Actions" className="p-1.5 rounded-md hover:bg-ivory-200 block"><MoreHorizontal size={18} /></span>} /></td>
+                  <td className="text-right">
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {c.status === 'submitted' && (
+                        <Button size="sm" onClick={() => { st.updateContribution(c.id, { status: 'confirmed' }); toast('Pledge accepted & confirmed') }}>
+                          Accept pledge
+                        </Button>
+                      )}
+                      {!inactive && c.status !== 'submitted' && c.received < c.qty && (
+                        <Button size="sm" variant="secondary" onClick={() => setRc(c)}>
+                          Record receipt
+                        </Button>
+                      )}
+                      <Menu items={[
+                        ...(c.status === 'submitted' ? [{ label: 'Accept / confirm pledge', onClick: () => { st.updateContribution(c.id, { status: 'confirmed' }); toast('Pledge accepted & confirmed') } }] : []),
+                        ...(!inactive && c.received < c.qty ? [{ label: 'Record items received', onClick: () => setRc(c) }] : []),
+                        { label: 'View details & contact', onClick: () => setOpen(c) },
+                        ...(!inactive ? ['sep' as const, { label: 'Mark as withdrawn', danger: true, onClick: () => setWd(c) }, { label: 'Mark as cancelled', danger: true, onClick: () => setCnl(c) }] : []),
+                      ]} trigger={<span aria-label="Actions" className="p-1.5 rounded-md hover:bg-ivory-200 block"><MoreHorizontal size={18} /></span>} />
+                    </div>
+                  </td>
                 </tr>
               )
             })}
@@ -271,8 +301,8 @@ export function ContributionsTable({ eventId }: { eventId?: string }) {
               <>
                 <Button variant="secondary" onClick={() => setOpen(null)}>Close</Button>
                 {openFresh.status === 'submitted' && (
-                  <Button variant="secondary" onClick={() => { st.updateContribution(openFresh.id, { status: 'confirmed' }); toast('Pledge confirmed') }}>
-                    Confirm pledge
+                  <Button variant="secondary" onClick={() => { st.updateContribution(openFresh.id, { status: 'confirmed' }); toast('Pledge accepted & confirmed') }}>
+                    Accept pledge
                   </Button>
                 )}
                 {!inactive && openFresh.received < openFresh.qty && (
@@ -405,18 +435,20 @@ export function ContributionsPage() {
   const upcoming = st.events.filter((e) => e.status !== 'completed')
   const [ev, setEv] = useState('')
   const eventId = st.events.find((e) => e.id === ev)?.id ?? upcoming[0]?.id ?? st.events[0]?.id ?? ''
-  const awaiting = st.contributions.filter((c) => c.status === 'submitted' && st.events.find((e) => e.id === c.eventId)?.status !== 'completed').length
+  const awaiting = st.contributions.filter((c) => c.status === 'submitted').length
+  const expectedFin = st.financials.filter((f) => f.status === 'expected').length
   const evSummary = st.eventSummary(eventId)
   return (
     <div>
       <PageHeader title="Contributions" desc="What each iftar needs, what has been pledged, and what has actually arrived."
         actions={tab !== 'money' ? (
-          <div className="flex flex-wrap gap-2">
-            {tab !== 'pledges' && awaiting > 0 && <Button variant="secondary" onClick={() => setTab('pledges')}>Review pledges ({awaiting})</Button>}
+          <div className="flex flex-wrap items-center gap-2">
+            {tab !== 'pledges' && <Button variant="secondary" onClick={() => setTab('pledges')}>{awaiting > 0 ? `Review pledges (${awaiting})` : 'View pledges'}</Button>}
+            {expectedFin > 0 && <Button variant="secondary" onClick={() => setTab('money')}>Confirm transfers ({expectedFin})</Button>}
             <Button onClick={() => setAddFin(true)}><Plus size={16} />Record cash / transfer</Button>
           </div>
         ) : undefined} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'req', label: 'Food & supplies' }, { value: 'pledges', label: 'Pledges & receipts', count: awaiting }, { value: 'money', label: 'Financial records' }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'req', label: 'Food & supplies' }, { value: 'pledges', label: 'Pledges & receipts', count: awaiting > 0 ? awaiting : st.contributions.length || undefined }, { value: 'money', label: 'Financial records', count: expectedFin > 0 ? expectedFin : undefined }]} />
       {loading ? <div className="space-y-3">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-16" />)}</div> : <>
         {tab === 'req' && (
           <div>
