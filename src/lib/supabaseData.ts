@@ -101,6 +101,7 @@ export async function bootstrapOrganisation(patch: Partial<typeof D.ORG>): Promi
       ...(patch.flyerUrl ? { flyerUrl: patch.flyerUrl } : {}),
       ...(patch.eventFlyers ? { eventFlyers: patch.eventFlyers } : {}),
       ...(patch.eventFunding ? { eventFunding: patch.eventFunding } : {}),
+      ...(patch.programmeFunding ? { programmeFunding: patch.programmeFunding } : {}),
       ...(patch.verificationProof ? { verificationProof: patch.verificationProof } : {}),
     },
   })
@@ -151,12 +152,13 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
   const bd = o.bank_details && typeof o.bank_details === 'object' ? (o.bank_details as Record<string, unknown>) : {}
   const eventFlyers = (bd.eventFlyers && typeof bd.eventFlyers === 'object' ? bd.eventFlyers : {}) as Record<string, string>
   const eventFunding = (bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}) as Record<string, D.EventFunding>
+  const programmeFunding = (bd.programmeFunding && typeof bd.programmeFunding === 'object' ? bd.programmeFunding : {}) as Record<string, D.EventFunding>
   const vp = (bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}) as Partial<typeof D.ORG.verificationProof>
   const rawNotifs = (bd.notifPrefs && typeof bd.notifPrefs === 'object' ? bd.notifPrefs : {}) as Partial<NonNullable<typeof D.ORG.notifPrefs>>
 
   const org: typeof D.ORG = {
-    name: o.name,
-    slug: o.slug,
+    name: o.name || '',
+    slug: o.slug || '',
     address: o.address || '',
     city: o.city || 'Lagos',
     country: o.country || 'Nigeria',
@@ -169,6 +171,7 @@ export async function fetchSupabaseWorkspace(orgId: string): Promise<WorkspaceSt
     flyerUrl: (bd.flyerUrl as string | undefined) || '',
     eventFlyers,
     eventFunding,
+    programmeFunding,
     verificationProof: { ...D.ORG.verificationProof, ...vp },
     notifPrefs: { ...D.ORG.notifPrefs!, ...rawNotifs },
     plan: {
@@ -408,6 +411,7 @@ export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
     patch.flyerUrl !== undefined ||
     patch.eventFlyers !== undefined ||
     patch.eventFunding !== undefined ||
+    patch.programmeFunding !== undefined ||
     patch.verificationProof !== undefined ||
     patch.notifPrefs !== undefined
   ) {
@@ -415,10 +419,17 @@ export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
     const prev = existing?.bank_details && typeof existing.bank_details === 'object' ? (existing.bank_details as Record<string, unknown>) : {}
     const prevFlyers = prev.eventFlyers && typeof prev.eventFlyers === 'object' ? (prev.eventFlyers as Record<string, string>) : {}
     const prevFunding = prev.eventFunding && typeof prev.eventFunding === 'object' ? (prev.eventFunding as Record<string, D.EventFunding>) : {}
+    const prevProgFunding = prev.programmeFunding && typeof prev.programmeFunding === 'object' ? (prev.programmeFunding as Record<string, D.EventFunding>) : {}
     const mergedFunding = patch.eventFunding !== undefined ? { ...prevFunding, ...patch.eventFunding } : undefined
     if (mergedFunding) {
       for (const [k, v] of Object.entries(mergedFunding)) {
         if (!v || !(Number(v.target) > 0)) delete mergedFunding[k]
+      }
+    }
+    const mergedProgFunding = patch.programmeFunding !== undefined ? { ...prevProgFunding, ...patch.programmeFunding } : undefined
+    if (mergedProgFunding) {
+      for (const [k, v] of Object.entries(mergedProgFunding)) {
+        if (!v || !(Number(v.target) > 0)) delete mergedProgFunding[k]
       }
     }
     nextBankDetails = {
@@ -428,6 +439,7 @@ export async function sbUpdateOrg(orgId: string, patch: Partial<typeof D.ORG>) {
       ...(patch.flyerUrl !== undefined ? { flyerUrl: patch.flyerUrl } : {}),
       ...(patch.eventFlyers !== undefined ? { eventFlyers: { ...prevFlyers, ...patch.eventFlyers } } : {}),
       ...(mergedFunding !== undefined ? { eventFunding: mergedFunding } : {}),
+      ...(mergedProgFunding !== undefined ? { programmeFunding: mergedProgFunding } : {}),
       ...(patch.verificationProof !== undefined ? { verificationProof: patch.verificationProof } : {}),
       ...(patch.notifPrefs !== undefined ? { notifPrefs: patch.notifPrefs } : {}),
     }

@@ -384,6 +384,7 @@ export function getWorkspaceState(orgId = getDefaultOrgId()) {
   const rawBank = JSON.parse(orgRow.bank_json || '{}')
   const eventFlyers = rawBank.eventFlyers && typeof rawBank.eventFlyers === 'object' ? rawBank.eventFlyers : {}
   const eventFunding = rawBank.eventFunding && typeof rawBank.eventFunding === 'object' ? rawBank.eventFunding : {}
+  const programmeFunding = rawBank.programmeFunding && typeof rawBank.programmeFunding === 'object' ? rawBank.programmeFunding : {}
 
   const org = {
     name: orgRow.name,
@@ -400,6 +401,7 @@ export function getWorkspaceState(orgId = getDefaultOrgId()) {
     flyerUrl: rawBank.flyerUrl || '',
     eventFlyers,
     eventFunding,
+    programmeFunding,
     plan: JSON.parse(orgRow.plan_json),
     verification: orgRow.verification,
     bank: { bank: rawBank.bank || '', name: rawBank.name || '', number: rawBank.number || '' },

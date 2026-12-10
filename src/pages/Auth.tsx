@@ -1,32 +1,38 @@
-import { useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
-import { Plus, Trash2, Check, Upload } from 'lucide-react'
+import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { Plus, Trash2, Check, Upload, LocateFixed, ExternalLink } from 'lucide-react'
 import { Alert, Button, Checkbox, Field, Input, Logo, Modal, Select, Textarea, cn, OptionCards } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { apiFetch, syncApi, uploadOrgAsset } from '../lib/api'
-import { addDays } from '../lib/data'
+import { addDays, MODULES, type FundingTrackingMode } from '../lib/data'
 import { isSupabaseEnabled, sbResendConfirmation, sbResetPassword, sbSignIn, sbSignUp, sbUpdatePassword } from '../lib/supabase'
+import { EMPTY_VERIFICATION_PROOF, mapsPinFromCoords, safeHttpUrl } from '../lib/trust'
 
 function AuthLayout({ title, desc, children, foot }: { title: string; desc: string; children: ReactNode; foot: ReactNode }) {
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[1fr_1.05fr]">
-      <div className="hidden lg:flex flex-col justify-between bg-pine-900 p-12 text-white">
+      <div className="hidden lg:flex flex-col justify-between bg-pine-900 p-10 text-white">
         <Link to="/"><Logo dark /></Link>
-        <div>
-          <h2 className="text-4xl font-semibold leading-tight text-ivory-50 max-w-md">One shared workspace for every iftar of the month.</h2>
-          <ul className="mt-6 space-y-3 text-pine-100/90 text-[15px]">
-            {['Plan events and requirements together', 'Keep pledges and receipts separate', 'Invite your committee with the right access'].map((t) => <li key={t} className="flex gap-2.5"><Check className="text-gold-400 mt-0.5" size={18} />{t}</li>)}
-          </ul>
+        <div className="space-y-6 my-auto">
+          <div className="rounded-2xl overflow-hidden border border-white/15 bg-pine-950/50 shadow-pop aspect-video max-w-md">
+            <img src="/images/how-it-works-flow.jpg?v=2" alt="Mosque community gathering for Ramadan iftar" className="w-full h-full object-cover block" />
+          </div>
+          <div>
+            <h2 className="text-3xl font-semibold leading-tight text-ivory-50 max-w-md">One shared workspace for every iftar of the month.</h2>
+            <ul className="mt-4 space-y-2.5 text-pine-100/90 text-[15px]">
+              {['Plan events and requirements together', 'Keep pledges and receipts separate', 'Invite your committee with the right access'].map((t) => <li key={t} className="flex gap-2.5"><Check className="text-gold-400 mt-0.5 shrink-0" size={18} />{t}</li>)}
+            </ul>
+          </div>
         </div>
         <p className="text-sm text-pine-200">Bringing communities together, one meal at a time.</p>
       </div>
-      <div className="flex flex-col px-5 py-8 sm:px-12 bg-ivory-100">
-        <div className="lg:hidden mb-8"><Link to="/"><Logo /></Link></div>
+      <div className="flex flex-col px-4 py-6 sm:px-12 sm:py-8 bg-ivory-100">
+        <div className="lg:hidden mb-6"><Link to="/"><Logo /></Link></div>
         <div className="w-full max-w-md m-auto">
-          <h1 className="text-3xl font-semibold text-pine-950">{title}</h1>
-          <p className="text-muted mt-2 mb-7">{desc}</p>
+          <h1 className="text-2xl sm:text-3xl font-semibold text-pine-950">{title}</h1>
+          <p className="text-[13px] sm:text-sm text-muted mt-1.5 mb-6">{desc}</p>
           {children}
-          <p className="text-sm text-muted mt-6 text-center">{foot}</p>
+          <p className="text-[13px] sm:text-sm text-muted mt-5 text-center leading-relaxed">{foot}</p>
         </div>
       </div>
     </div>
@@ -34,13 +40,18 @@ function AuthLayout({ title, desc, children, foot }: { title: string; desc: stri
 }
 
 export function SignIn() {
-  const { setCurrentUser } = useStore()
+  const { setCurrentUser, refreshWorkspace } = useStore()
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
   const [keepSignedIn, setKeepSignedIn] = useState(true)
   const [err, setErr] = useState<{ email?: string; pw?: string; form?: string }>({})
   const [busy, setBusy] = useState(false)
   const [forgot, setForgot] = useState({ open: false, email: '', err: '', sent: false })
+
+  useEffect(() => {
+    void import('../components/Shell').catch(() => null)
+    void import('./Overview').catch(() => null)
+  }, [])
   const submitForgot = async (e: FormEvent) => {
     e.preventDefault()
     if (!/^\S+@\S+\.\S+$/.test(forgot.email)) {
@@ -76,6 +87,7 @@ export function SignIn() {
           const fullName = (sbData?.user?.user_metadata?.full_name as string | undefined) || email.split('@')[0]
           setCurrentUser({ name: fullName, email: email.trim() })
           void syncApi('/api/auth/signin', 'POST', { email, password: pw })
+          await refreshWorkspace().catch(() => null)
           navigate('/app')
           return
         }
@@ -103,12 +115,12 @@ export function SignIn() {
     }
   }
   return (
-    <AuthLayout title="Welcome back" desc="Sign in to your organisation workspace." foot={<>New to IftarLink? <Link to="/signup" className="font-semibold text-pine-700 hover:underline">Register your organisation</Link></>}>
+    <AuthLayout title="Welcome back" desc="Sign in to your organisation workspace." foot={<>New to IftarLink? <Link to="/signup" className="font-semibold text-pine-700 hover:underline whitespace-nowrap">Register your organisation</Link></>}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         {err.form && <Alert tone="error" title="Sign-in failed">{err.form}</Alert>}
         <Field label="Email address" required error={err.email}><Input type="email" autoComplete="email" value={email} invalid={!!err.email} onChange={(e) => setEmail(e.target.value)} placeholder="name@mosque.org" /></Field>
         <Field label="Password" required error={err.pw}><Input type="password" autoComplete="current-password" value={pw} invalid={!!err.pw} onChange={(e) => setPw(e.target.value)} /></Field>
-        <div className="flex justify-between items-center"><Checkbox checked={keepSignedIn} onChange={setKeepSignedIn} label="Keep me signed in" /><button type="button" onClick={() => setForgot({ open: true, email, err: '', sent: false })} className="text-sm font-medium text-pine-700 hover:underline">Forgot password?</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2"><Checkbox checked={keepSignedIn} onChange={setKeepSignedIn} label="Keep me signed in" className="whitespace-nowrap" /><button type="button" onClick={() => setForgot({ open: true, email, err: '', sent: false })} className="text-[13px] sm:text-sm font-medium text-pine-700 hover:underline whitespace-nowrap">Forgot password?</button></div>
         <Button type="submit" size="lg" className="w-full" loading={busy}>Sign in</Button>
       </form>
       <Modal
@@ -323,12 +335,25 @@ export function ResetPassword() {
 
 /* ---------------- Onboarding ---------------- */
 export function Onboarding() {
-  const { addEvent, addMember, addProgramme, currentUser, programmes, roles, updateOrg } = useStore()
+  const { addEvent, addMember, addProgramme, addRole, currentUser, programmes, roles, setProgrammeFunding, updateOrg } = useStore()
   const [step, setStep] = useState(0)
-  const [org, setOrg] = useState({ name: '', city: '', country: 'Nigeria', address: '', phone: '', email: currentUser?.email || '', timezone: 'Africa/Lagos', currency: 'NGN', logoUrl: '' })
+  const [org, setOrg] = useState({ name: '', city: '', country: 'Nigeria', address: '', mapsUrl: '', phone: '', email: currentUser?.email || '', timezone: 'Africa/Lagos', currency: 'NGN', logoUrl: '' })
+  const [pinning, setPinning] = useState(false)
+  const [pinMsg, setPinMsg] = useState('')
   const [err, setErr] = useState<Record<string, string>>({})
-  const [invites, setInvites] = useState([{ email: '', roleId: 'lead' }, { email: '', roleId: 'amir' }])
-  const [prog, setProg] = useState({ name: 'Ramadan 1448 AH', start: '2027-02-18', end: '2027-03-19', pattern: 'alternate' })
+  const [invites, setInvites] = useState([
+    { name: '', email: '', roleId: 'lead', customPost: '' },
+    { name: '', email: '', roleId: 'amir', customPost: '' },
+  ])
+  const [prog, setProg] = useState({
+    name: 'Ramadan 1448 AH',
+    start: '2027-02-18',
+    end: '2027-03-19',
+    pattern: 'alternate',
+    fundingScope: 'programme' as 'programme' | 'per_night',
+    fundingTarget: '',
+    fundingTracking: 'pledged_and_received' as FundingTrackingMode,
+  })
   const steps = ['Organisation', 'Team', 'First programme']
 
   const next1 = () => {
@@ -350,6 +375,27 @@ export function Onboarding() {
     }
     navigate('/app')
   }
+  const pinLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setPinMsg('Your browser does not support GPS location — you can paste a Google Maps link instead.')
+      return
+    }
+    setPinning(true)
+    setPinMsg('')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setPinning(false)
+        setOrg((prev) => ({ ...prev, mapsUrl: mapsPinFromCoords(pos.coords.latitude, pos.coords.longitude) }))
+        setPinMsg('Location pinned — Google Maps directions ready.')
+      },
+      () => {
+        setPinning(false)
+        setPinMsg('Location permission was not granted — you can still type your address or paste a Google Maps link.')
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
+  }
+
   const finish = () => {
     const orgName = org.name.trim()
     if (orgName) {
@@ -363,9 +409,13 @@ export function Onboarding() {
         timezone: org.timezone,
         currency: org.currency,
         logoUrl: org.logoUrl,
+        ...(org.mapsUrl.trim()
+          ? { verificationProof: { ...EMPTY_VERIFICATION_PROOF, mapsUrl: org.mapsUrl.trim() } }
+          : {}),
       })
     }
     const pname = prog.name.trim()
+    const goalAmount = Number(prog.fundingTarget) > 0 ? Number(prog.fundingTarget) : 0
     if (pname && !programmes.some((p) => p.name.toLowerCase() === pname.toLowerCase())) {
       const pid = addProgramme({
         name: pname,
@@ -375,6 +425,9 @@ export function Onboarding() {
         status: 'active',
         notes: 'Created during workspace onboarding.',
       })
+      if (goalAmount > 0 && prog.fundingScope === 'programme') {
+        setProgrammeFunding(pid, { target: goalAmount, tracking: prog.fundingTracking, note: '' })
+      }
       if (prog.pattern === 'daily' || prog.pattern === 'alternate') {
         const stepDays = prog.pattern === 'daily' ? 1 : 2
         const contactStr = [currentUser?.name || orgName, org.phone.trim()].filter(Boolean).join(' · ')
@@ -394,18 +447,57 @@ export function Onboarding() {
             contact: contactStr,
             notes: '',
             pattern: prog.pattern as 'daily' | 'alternate',
+            ...(goalAmount > 0 && prog.fundingScope === 'per_night'
+              ? { fundingTarget: goalAmount, fundingTracking: prog.fundingTracking, fundingNote: '' }
+              : {}),
           })
         }
       }
     }
-    invites.filter((i) => /^\S+@\S+\.\S+$/.test(i.email)).forEach((i) => addMember({ name: '', email: i.email, roleId: i.roleId, status: 'invited', modules: [] }))
+
+    const customRoleCache = new Map<string, string>()
+    const defaultCustomPerms = Object.fromEntries(
+      MODULES.map((m) => [
+        m,
+        m === 'Contributions' || m === 'Volunteers' || m === 'Logistics'
+          ? 'manage'
+          : m === 'Programmes & events' || m === 'Sponsorships'
+            ? 'view'
+            : 'none',
+      ]),
+    ) as Record<string, 'none' | 'view' | 'manage'>
+
+    invites
+      .filter((i) => /^\S+@\S+\.\S+$/.test(i.email.trim()))
+      .forEach((i) => {
+        let resolvedRoleId = i.roleId
+        if (i.roleId === '__custom__') {
+          const postTitle = i.customPost.trim()
+          if (postTitle) {
+            const key = postTitle.toLowerCase()
+            const existingRole = roles.find((r) => r.name.toLowerCase() === key)
+            if (existingRole) {
+              resolvedRoleId = existingRole.id
+            } else if (customRoleCache.has(key)) {
+              resolvedRoleId = customRoleCache.get(key)!
+            } else {
+              const newRoleId = addRole(postTitle, 'Custom committee post', defaultCustomPerms)
+              customRoleCache.set(key, newRoleId)
+              resolvedRoleId = newRoleId
+            }
+          } else {
+            resolvedRoleId = 'member'
+          }
+        }
+        addMember({ name: i.name.trim(), email: i.email.trim(), roleId: resolvedRoleId, status: 'invited', modules: [] })
+      })
     navigate('/app')
   }
   return (
     <div className="min-h-screen bg-ivory-100">
-      <header className="border-b border-sand-200 bg-ivory-50"><div className="max-w-2xl mx-auto px-5 h-16 flex items-center justify-between"><Logo /><button type="button" onClick={skipSetup} className="text-sm font-medium text-muted hover:text-ink">Skip setup</button></div></header>
-      <div className="max-w-2xl mx-auto px-5 py-10">
-        <ol className="flex items-center gap-2 mb-8" aria-label="Progress">
+      <header className="border-b border-sand-200 bg-ivory-50"><div className="max-w-2xl mx-auto px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between"><Logo /><button type="button" onClick={skipSetup} className="text-xs sm:text-sm font-medium text-muted hover:text-ink">Skip setup</button></div></header>
+      <div className="max-w-2xl mx-auto px-4 sm:px-5 py-6 sm:py-10">
+        <ol className="flex items-center gap-2 mb-6 sm:mb-8" aria-label="Progress">
           {steps.map((s, i) => (
             <li key={s} className="flex items-center gap-2 flex-1 last:flex-none">
               <span className={cn('size-7 rounded-full text-xs font-bold flex items-center justify-center', i < step ? 'bg-pine-700 text-white' : i === step ? 'bg-gold-400 text-pine-950' : 'bg-sand-200 text-muted')}>{i < step ? <Check size={14} /> : i + 1}</span>
@@ -414,16 +506,40 @@ export function Onboarding() {
             </li>
           ))}
         </ol>
-        <div className="bg-white border border-sand-200 rounded-xl shadow-card p-6 sm:p-8">
+        <div className="bg-white border border-sand-200 rounded-xl shadow-card p-4 sm:p-8">
           {step === 0 && (
             <div className="space-y-5">
-              <div><h1 className="text-2xl font-semibold text-pine-950">Tell us about your organisation</h1><p className="text-muted mt-1">This is shown on your public event pages so contributors know who is asking.</p></div>
+              <div><h1 className="text-xl sm:text-2xl font-semibold text-pine-950">Tell us about your organisation</h1><p className="text-sm text-muted mt-1">This is shown on your public event pages so contributors know who is asking.</p></div>
               <Field label="Organisation name" required error={err.name}><Input value={org.name} invalid={!!err.name} onChange={(e) => setOrg({ ...org, name: e.target.value })} placeholder="e.g. Lagos Central Mosque" /></Field>
               <div className="grid sm:grid-cols-2 gap-4">
                 <Field label="City or town" required error={err.city}><Input value={org.city} invalid={!!err.city} onChange={(e) => setOrg({ ...org, city: e.target.value })} placeholder="Lagos" /></Field>
                 <Field label="Country"><Select value={org.country} onChange={(e) => setOrg({ ...org, country: e.target.value })}><option>Nigeria</option><option>Ghana</option><option>United Kingdom</option><option>Other</option></Select></Field>
               </div>
-              <Field label="Address" hint="You choose later whether this is shown publicly."><Input value={org.address} onChange={(e) => setOrg({ ...org, address: e.target.value })} /></Field>
+              <Field label="Address" hint="You choose later whether this is shown publicly."><Input value={org.address} onChange={(e) => setOrg({ ...org, address: e.target.value })} placeholder="e.g. 14 Ojuelegba Road, Surulere" /></Field>
+              <Field label="Google Maps location" hint="Optional. Helps donors and guests get exact directions to your mosque.">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Input
+                    value={org.mapsUrl}
+                    onChange={(e) => { setOrg({ ...org, mapsUrl: e.target.value }); setPinMsg('') }}
+                    placeholder="Paste Google Maps link (optional)"
+                    className="flex-1 min-w-0"
+                  />
+                  <Button type="button" variant="secondary" size="sm" loading={pinning} onClick={pinLocation} className="shrink-0">
+                    <LocateFixed size={14} />Pin my location
+                  </Button>
+                </div>
+                {pinMsg && <p className="text-xs text-muted mt-1.5">{pinMsg}</p>}
+                {safeHttpUrl(org.mapsUrl) && (
+                  <div className="mt-1.5 flex items-center gap-3 text-xs">
+                    <a href={safeHttpUrl(org.mapsUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-pine-700 hover:underline">
+                      <ExternalLink size={12} />Open pin
+                    </a>
+                    <button type="button" onClick={() => { setOrg((prev) => ({ ...prev, mapsUrl: '' })); setPinMsg('') }} className="text-muted hover:text-ink hover:underline">
+                      Clear
+                    </button>
+                  </div>
+                )}
+              </Field>
               <div className="grid sm:grid-cols-2 gap-4">
                 <Field label="Official contact email" required error={err.email}><Input type="email" value={org.email} invalid={!!err.email} onChange={(e) => setOrg({ ...org, email: e.target.value })} /></Field>
                 <Field label="Official phone / WhatsApp" hint="Format: +234 80x xxx xxxx"><Input type="tel" value={org.phone} onChange={(e) => setOrg({ ...org, phone: e.target.value })} placeholder="+234" /></Field>
@@ -483,23 +599,70 @@ export function Onboarding() {
             </div>
           )}
           {step === 1 && (
-            <div className="space-y-5">
-              <div><h1 className="text-2xl font-semibold text-pine-950">Invite your committee</h1><p className="text-muted mt-1">Invite people now or later. Roles are fully configurable in settings; you can also invite an Amir for oversight only.</p></div>
-              {invites.map((inv, i) => (
-                <div key={i} className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_240px_auto] gap-2 items-end">
-                  <Field label="Email address" hideOptional><Input type="email" value={inv.email} placeholder="committee@example.com" onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} /></Field>
-                  <Field label="Role" hideOptional className="col-span-2 sm:col-span-1 order-3 sm:order-0"><Select value={inv.roleId} onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, roleId: e.target.value } : x)))}>{roles.filter((r) => r.id !== 'owner').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
-                  <Button type="button" variant="ghost" aria-label="Remove invite" onClick={() => setInvites(invites.filter((_, j) => j !== i))} className="px-2.5! h-11"><Trash2 size={17} /></Button>
-                </div>
-              ))}
-              <Button variant="secondary" size="sm" onClick={() => setInvites([...invites, { email: '', roleId: 'member' }])}><Plus size={15} />Add another person</Button>
+            <div className="space-y-4">
+              <div><h1 className="text-xl sm:text-2xl font-semibold text-pine-950">Invite your committee</h1><p className="text-sm text-muted mt-1">Choose a default post or choose <b>Other</b> to type any custom committee post manually.</p></div>
+              <div className="space-y-3">
+                {invites.map((inv, i) => (
+                  <div key={i} className="rounded-lg border border-sand-200 bg-ivory-50/70 p-3.5 space-y-3">
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <Field label="Name" hideOptional>
+                        <Input
+                          value={inv.name}
+                          placeholder="e.g. Alhaji Musa"
+                          onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                        />
+                      </Field>
+                      <Field label="Email address" hideOptional>
+                        <Input
+                          type="email"
+                          value={inv.email}
+                          placeholder="committee@example.com"
+                          onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))}
+                        />
+                      </Field>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      <Field label="Post / Role" hideOptional className="flex-1 min-w-0">
+                        <Select
+                          value={inv.roleId}
+                          onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, roleId: e.target.value } : x)))}
+                        >
+                          {roles.filter((r) => r.id !== 'owner').map((r) => (
+                            <option key={r.id} value={r.id}>{r.name}</option>
+                          ))}
+                          <option value="__custom__">Other (enter custom post)…</option>
+                        </Select>
+                      </Field>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        aria-label="Remove invite"
+                        onClick={() => setInvites(invites.filter((_, j) => j !== i))}
+                        className="px-2.5! h-11 shrink-0"
+                      >
+                        <Trash2 size={17} />
+                      </Button>
+                    </div>
+                    {inv.roleId === '__custom__' && (
+                      <Field label="Custom post title" required>
+                        <Input
+                          value={inv.customPost}
+                          placeholder="e.g. Treasurer, Sisters’ Coordinator, Welfare Secretary"
+                          onChange={(e) => setInvites(invites.map((x, j) => (j === i ? { ...x, customPost: e.target.value } : x)))}
+                        />
+                      </Field>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <Button variant="secondary" size="sm" onClick={() => setInvites([...invites, { name: '', email: '', roleId: 'member', customPost: '' }])}><Plus size={15} />Add another person</Button>
               <Alert tone="info">Invited people receive an email link. They only see the areas their role allows.</Alert>
               <div className="flex flex-wrap justify-between gap-2"><Button variant="ghost" onClick={() => setStep(0)}>Back</Button><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setStep(2)}>Skip for now</Button><Button onClick={() => setStep(2)}>Continue</Button></div></div>
             </div>
           )}
           {step === 2 && (
             <div className="space-y-5">
-              <div><h1 className="text-2xl font-semibold text-pine-950">Set up your first programme</h1><p className="text-muted mt-1">You can add events and requirements next. Nothing is published until you choose.</p></div>
+              <div><h1 className="text-xl sm:text-2xl font-semibold text-pine-950">Set up your first programme</h1><p className="text-sm text-muted mt-1">You can add events and requirements next. Nothing is published until you choose.</p></div>
               <Field label="Programme name" required><Input value={prog.name} onChange={(e) => setProg({ ...prog, name: e.target.value })} /></Field>
               <div className="grid sm:grid-cols-2 gap-4">
                 <Field label="First day of Ramadan" required><Input type="date" value={prog.start} onChange={(e) => setProg({ ...prog, start: e.target.value })} /></Field>
@@ -507,7 +670,43 @@ export function Onboarding() {
               </div>
               <div><p className="text-sm font-semibold mb-1.5">How often will you serve iftar?</p>
                 <OptionCards value={prog.pattern} onChange={(v) => setProg({ ...prog, pattern: v })} options={[{ value: 'daily', title: 'Every day', desc: 'One event per day' }, { value: 'alternate', title: 'Alternate days', desc: 'Every second day' }, { value: 'selected', title: 'Selected days', desc: 'I will choose dates' }]} /></div>
-              <div className="flex justify-between"><Button variant="ghost" onClick={() => setStep(1)}>Back</Button><Button size="lg" onClick={finish}>Open my workspace</Button></div>
+              <div className="rounded-lg border border-sand-200 bg-ivory-50 p-4 space-y-3">
+                <div>
+                  <p className="text-sm font-semibold text-ink">Monetary goal for iftar (optional)</p>
+                  <p className="text-xs text-muted">Let donors see how much you need and watch the progress bar move as they contribute or you log receipts.</p>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <Field label={`Amount needed (${org.currency || 'NGN'})`} hideOptional>
+                    <Input
+                      type="number"
+                      min={1}
+                      inputMode="numeric"
+                      value={prog.fundingTarget}
+                      placeholder="e.g. 5000000"
+                      onChange={(e) => setProg({ ...prog, fundingTarget: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="Apply this target to" hideOptional>
+                    <Select
+                      value={prog.fundingScope}
+                      onChange={(e) => setProg({ ...prog, fundingScope: e.target.value as 'programme' | 'per_night' })}
+                    >
+                      <option value="programme">Whole Ramadan programme</option>
+                      <option value="per_night">Each iftar night (per event)</option>
+                    </Select>
+                  </Field>
+                </div>
+                <Field label="How should the progress bar update?" hideOptional>
+                  <Select
+                    value={prog.fundingTracking}
+                    onChange={(e) => setProg({ ...prog, fundingTracking: e.target.value as FundingTrackingMode })}
+                  >
+                    <option value="pledged_and_received">Show donor pledges + confirmed received (Recommended)</option>
+                    <option value="received_only">Count confirmed received only</option>
+                  </Select>
+                </Field>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2"><Button variant="ghost" onClick={() => setStep(1)}>Back</Button><Button size="lg" onClick={finish}>Open my workspace</Button></div>
             </div>
           )}
         </div>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type ComponentType, type JSX } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentType, type JSX } from 'react'
 import { match, navigate, usePath } from './lib/router'
 import { StoreProvider, useStore } from './lib/store'
 import { isSupabaseEnabled } from './lib/supabase'
@@ -11,7 +11,29 @@ function lazyNamed<T extends Record<string, any>, K extends keyof T>(
   loader: () => Promise<T>,
   name: K,
 ) {
-  return lazy(() => loader().then((m) => ({ default: m[name] as T[K] & ComponentType<any> })))
+  return lazy(async () => {
+    try {
+      const m = await loader()
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('iftarlink_chunk_reload')
+      return { default: m[name] as T[K] & ComponentType<any> }
+    } catch (firstErr) {
+      await new Promise((r) => setTimeout(r, 200))
+      try {
+        const m = await loader()
+        if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('iftarlink_chunk_reload')
+        return { default: m[name] as T[K] & ComponentType<any> }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err || firstErr || '')
+        const isChunkErr = /dynamically imported module|loading chunk|failed to fetch|importing a module script/i.test(msg)
+        if (isChunkErr && typeof sessionStorage !== 'undefined' && sessionStorage.getItem('iftarlink_chunk_reload') !== '1') {
+          sessionStorage.setItem('iftarlink_chunk_reload', '1')
+          window.location.reload()
+          return new Promise<never>(() => {})
+        }
+        throw err
+      }
+    }
+  })
 }
 
 const AppShell = lazyNamed(() => import('./components/Shell'), 'AppShell')
@@ -21,6 +43,7 @@ const HowItWorksPage = lazyNamed(() => import('./pages/SitePages'), 'HowItWorksP
 const NotFoundPage = lazyNamed(() => import('./pages/SitePages'), 'NotFoundPage')
 const OrganisationsPage = lazyNamed(() => import('./pages/SitePages'), 'OrganisationsPage')
 const TrustPage = lazyNamed(() => import('./pages/SitePages'), 'TrustPage')
+const ExplorePage = lazyNamed(() => import('./pages/ExplorePage'), 'ExplorePage')
 const PlansPage = lazyNamed(() => import('./pages/PlansPage'), 'PlansPage')
 const TermsPage = lazyNamed(() => import('./pages/TermsPage'), 'TermsPage')
 const Onboarding = lazyNamed(() => import('./pages/Auth'), 'Onboarding')
@@ -55,36 +78,75 @@ function AuthGuard({ children }: { children: JSX.Element }) {
   return children
 }
 
+function GuestOnly({ children }: { children: JSX.Element }) {
+  const { authReady, currentUser } = useStore()
+  useEffect(() => {
+    if (isSupabaseEnabled && authReady && currentUser) {
+      navigate('/app', { replace: true })
+    }
+  }, [authReady, currentUser])
+  if (isSupabaseEnabled && authReady && currentUser) return <BrandLoader fullScreen />
+  return children
+}
+
+function useRouteTransition(path: string) {
+  const [shownPath, setShownPath] = useState(path)
+  const [stage, setStage] = useState<'in' | 'out'>('in')
+
+  useEffect(() => {
+    if (path === shownPath) return
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduced) {
+      setShownPath(path)
+      setStage('in')
+      return
+    }
+    setStage('out')
+    const t = window.setTimeout(() => {
+      setShownPath(path)
+      setStage('in')
+    }, 150)
+    return () => window.clearTimeout(t)
+  }, [path, shownPath])
+
+  return { shownPath, stage }
+}
+
 function Routes({ path }: { path: string }) {
+  const { shownPath, stage } = useRouteTransition(path)
+  const pageAnim = stage === 'out' ? 'anim-page-out' : 'anim-page-in'
   let m: Record<string, string> | null
-  const wrap = (n: JSX.Element) => <div key={path} className="anim-page">{n}</div>
-  const site: Record<string, JSX.Element> = { '/': <Home />, '/features': <FeaturesPage />, '/how-it-works': <HowItWorksPage />, '/organisations': <OrganisationsPage />, '/plans': <PlansPage />, '/trust': <TrustPage />, '/terms': <TermsPage />, '/contact': <ContactPage /> }
-  if (site[path]) return <SiteLayout path={path}><div key={path} className="anim-page">{site[path]}</div></SiteLayout>
-  if (path === '/signin') return wrap(<SignIn />)
-  if (path === '/signup') return wrap(<SignUp />)
-  if (path === '/reset-password') return wrap(<ResetPassword />)
-  if (path === '/onboarding') return wrap(<AuthGuard><Onboarding /></AuthGuard>)
-  if (path === '/admin') return wrap(<AdminPage />)
-  if ((m = match('/e/:id', path))) return wrap(<PublicEvent id={m.id} />)
-  if ((m = match('/e/:id/manage/:cid', path))) return wrap(<ManagePledge eventId={m.id} cid={m.cid} />)
-  if (path.startsWith('/app')) {
+  const wrap = (n: JSX.Element) => <div key={shownPath} className={pageAnim}>{n}</div>
+  const site: Record<string, JSX.Element> = { '/': <Home />, '/explore': <ExplorePage />, '/features': <FeaturesPage />, '/how-it-works': <HowItWorksPage />, '/organisations': <OrganisationsPage />, '/plans': <PlansPage />, '/trust': <TrustPage />, '/terms': <TermsPage />, '/contact': <ContactPage /> }
+  if (site[shownPath]) return <SiteLayout path={path}><div key={shownPath} className={pageAnim}>{site[shownPath]}</div></SiteLayout>
+  if (shownPath === '/signin') return wrap(<GuestOnly><SignIn /></GuestOnly>)
+  if (shownPath === '/signup') return wrap(<GuestOnly><SignUp /></GuestOnly>)
+  if (shownPath === '/reset-password') return wrap(<ResetPassword />)
+  if (shownPath === '/onboarding') return wrap(<AuthGuard><Onboarding /></AuthGuard>)
+  if (shownPath === '/admin') return wrap(<AdminPage />)
+  if ((m = match('/e/:id', shownPath))) return wrap(<PublicEvent id={m.id} />)
+  if ((m = match('/e/:id/manage/:cid', shownPath))) return wrap(<ManagePledge eventId={m.id} cid={m.cid} />)
+  if (shownPath.startsWith('/app')) {
     let page
-    if (path === '/app') page = <Overview />
-    else if (path === '/app/programmes') page = <ProgrammesPage />
-    else if (path === '/app/programmes/new') page = <NewProgramme />
-    else if ((m = match('/app/programmes/:id', path))) page = <ProgrammeDetail id={m.id} />
-    else if (path === '/app/events') page = <EventsPage />
-    else if (path === '/app/events/new') page = <NewEvent />
-    else if ((m = match('/app/events/:id', path))) page = <EventDetail id={m.id} />
-    else if (path === '/app/contributions') page = <ContributionsPage />
-    else if (path === '/app/sponsorships') page = <SponsorshipsPage />
-    else if (path === '/app/volunteers') page = <VolunteersPage />
-    else if (path === '/app/logistics') page = <LogisticsPage />
-    else if (path === '/app/settings') page = <SettingsPage />
+    if (shownPath === '/app') page = <Overview />
+    else if (shownPath === '/app/programmes') page = <ProgrammesPage />
+    else if (shownPath === '/app/programmes/new') page = <NewProgramme />
+    else if ((m = match('/app/programmes/:id', shownPath))) page = <ProgrammeDetail id={m.id} />
+    else if (shownPath === '/app/events') page = <EventsPage />
+    else if (shownPath === '/app/events/new') page = <NewEvent />
+    else if ((m = match('/app/events/:id', shownPath))) page = <EventDetail id={m.id} />
+    else if (shownPath === '/app/contributions') page = <ContributionsPage />
+    else if (shownPath === '/app/sponsorships') page = <SponsorshipsPage />
+    else if (shownPath === '/app/volunteers') page = <VolunteersPage />
+    else if (shownPath === '/app/logistics') page = <LogisticsPage />
+    else if (shownPath === '/app/settings') page = <SettingsPage />
     else page = <Overview />
-    return <AuthGuard><AppShell path={path}>{page}</AppShell></AuthGuard>
+    return <AuthGuard><AppShell path={path}>{wrap(page)}</AppShell></AuthGuard>
   }
-  return <SiteLayout path={path}><NotFoundPage /></SiteLayout>
+  return <SiteLayout path={path}>{wrap(<NotFoundPage />)}</SiteLayout>
 }
 
 interface SeoConfig {
@@ -102,6 +164,12 @@ const DEFAULT_SEO: SeoConfig = {
 
 const ROUTE_SEO: Record<string, SeoConfig> = {
   '/': DEFAULT_SEO,
+  '/explore': {
+    title: 'Explore Verified Appeals & Today’s Iftars | IftarLink',
+    description:
+      'Support verified mosques seeking food and monetary donations, or discover community iftars happening today near you.',
+    indexable: true,
+  },
   '/features': {
     title: 'Features | IftarLink — Programmes, Food Pledges, Sponsors, Volunteers & Logistics',
     description:
@@ -234,7 +302,7 @@ export default function App() {
   const path = usePath()
   useSeo(path)
   return (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={path}>
       <StoreProvider>
         <ToastProvider>
           <InitialLoader />

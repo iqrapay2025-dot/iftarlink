@@ -1,5 +1,5 @@
 import { useMemo, useState, type ChangeEvent } from 'react'
-import { ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2, Upload } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2, Upload } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, fmt, formatMoney, useLoading, useToast } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
@@ -215,7 +215,11 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
           </div>
           {bank.name.trim() && (() => {
             const match = checkAccountNameMatch(st.org.name, bank.name)
-            return <Badge tone={match.status === 'match' ? 'green' : 'gold'}>{match.status === 'match' ? 'Name matches org' : 'Check account name'}</Badge>
+            return match.status === 'match' ? (
+              <span className="text-xs font-medium text-pine-700 inline-flex items-center gap-1"><Check size={14} />{match.organiserMessage}</span>
+            ) : (
+              <span className="text-xs text-muted">{match.organiserMessage}</span>
+            )
           })()}
         </div>
         <div className="grid sm:grid-cols-3 gap-3">
@@ -371,6 +375,7 @@ export function EventDetail({ id }: { id: string }) {
   const st = useStore(); const toast = useToast()
   const e = st.events.find((x) => x.id === id)
   const [tab, setTab] = useState('overview'); const [modal, setModal] = useState<'edit' | 'dup' | null>(null); const [unpub, setUnpub] = useState(false)
+  const [logRec, setLogRec] = useState({ open: false, amount: '', method: 'bank' as 'bank' | 'cash', who: '', note: '', err: '' })
   if (!e) return <Card><EmptyState title="Event not found" desc="It may have been removed." action={<Button to="/app/events">Back to events</Button>} /></Card>
   const s = st.eventSummary(e.id), v = st.eventVolunteers(e.id), fund = st.eventFundingSummary(e.id)
   const tasks = st.tasks.filter((t) => t.eventId === e.id)
@@ -398,7 +403,13 @@ export function EventDetail({ id }: { id: string }) {
                 <CardHeader
                   title="Monetary donations"
                   desc={fund.note || (fund.tracking === 'received_only' ? 'Tracking confirmed receipts only on the public progress bar.' : 'Showing donor-reported pledges plus confirmed bank/cash receipts.')}
-                  action={<div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setModal('edit')}>Edit goal</Button><Button size="sm" variant="secondary" to="/app/contributions">Financial records</Button></div>}
+                  action={
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => setLogRec({ open: true, amount: '', method: 'bank', who: '', note: '', err: '' })}><Plus size={14} />Log amount received</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setModal('edit')}>Edit goal</Button>
+                      <Button size="sm" variant="secondary" to="/app/contributions">Financial records</Button>
+                    </div>
+                  }
                 />
                 {fund.target > 0 ? (
                   <>
@@ -477,6 +488,64 @@ export function EventDetail({ id }: { id: string }) {
       <Modal open={modal === 'dup'} onClose={() => setModal(null)} wide title="Duplicate event" desc="Create a new event based on this one."><EventForm mode="duplicate" event={e} onDone={(nid) => { setModal(null); navigate(`/app/events/${nid}`) }} onCancel={() => setModal(null)} /></Modal>
       <ConfirmDialog open={unpub} onClose={() => setUnpub(false)} title="Make this event private?" confirmLabel="Make private" onConfirm={() => { st.updateEvent(e.id, { status: 'draft' }); toast('Event is now private') }}>
         <p>The public link will stop working, including links already shared on WhatsApp. Existing pledges and volunteers are kept.</p></ConfirmDialog>
+      <Modal
+        open={logRec.open}
+        onClose={() => setLogRec((prev) => ({ ...prev, open: false }))}
+        title="Log amount received"
+        desc={`Record money realised for ${e.name} so the progress bar moves forward immediately.`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setLogRec((prev) => ({ ...prev, open: false }))}>Cancel</Button>
+            <Button
+              onClick={() => {
+                const amt = Number(logRec.amount)
+                if (!(amt > 0)) return setLogRec((prev) => ({ ...prev, err: 'Enter an amount greater than zero' }))
+                st.addFinancial({
+                  date: todayIso(st.org.timezone),
+                  amount: amt,
+                  method: logRec.method,
+                  status: 'received',
+                  eventId: e.id,
+                  who: logRec.who.trim() || 'Anonymous contributor',
+                  ref: '',
+                  note: logRec.note.trim() || `Realised for ${e.name}`,
+                  source: 'organiser',
+                })
+                toast(`Recorded ${formatMoney(amt, st.org.currency, st.org.locale)} as received`)
+                setLogRec((prev) => ({ ...prev, open: false, err: '' }))
+              }}
+            >
+              Add to received
+            </Button>
+          </>
+        }
+      >
+        <Field label={`Amount received (${st.org.currency || 'NGN'})`} required error={logRec.err}>
+          <Input
+            type="number"
+            min={1}
+            inputMode="numeric"
+            value={logRec.amount}
+            invalid={!!logRec.err}
+            placeholder="e.g. 2000"
+            onChange={(ev) => setLogRec((prev) => ({ ...prev, amount: ev.target.value, err: '' }))}
+          />
+        </Field>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Method">
+            <Select value={logRec.method} onChange={(ev) => setLogRec((prev) => ({ ...prev, method: ev.target.value as 'bank' | 'cash' }))}>
+              <option value="bank">Bank transfer</option>
+              <option value="cash">Cash</option>
+            </Select>
+          </Field>
+          <Field label="Contributor name" hideOptional>
+            <Input value={logRec.who} placeholder="Leave blank for anonymous" onChange={(ev) => setLogRec((prev) => ({ ...prev, who: ev.target.value }))} />
+          </Field>
+        </div>
+        <Field label="Note" hideOptional>
+          <Input value={logRec.note} placeholder="Optional receipt note" onChange={(ev) => setLogRec((prev) => ({ ...prev, note: ev.target.value }))} />
+        </Field>
+      </Modal>
     </div>
   )
 }

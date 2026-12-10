@@ -13,8 +13,8 @@ const dbPath = path.join(tmpDir, 'test.db')
 let proc
 let adminCookie = ''
 
-async function req(pathname, { method = 'GET', body, cookie } = {}) {
-  const headers = {}
+async function req(pathname, { method = 'GET', body, cookie, headers: extraHeaders } = {}) {
+  const headers = { ...(extraHeaders || {}) }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (cookie) headers.Cookie = cookie
   const res = await fetch(`${BASE_URL}${pathname}`, {
@@ -54,6 +54,7 @@ before(async () => {
       API_PORT: String(TEST_PORT),
       IFTARLINK_DB_PATH: dbPath,
       IFTARLINK_STRICT_AUTH: '1',
+      ADMIN_ACCESS_KEY: 'qa-admin-secret',
     },
     stdio: 'pipe',
   })
@@ -425,5 +426,49 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
     assert.equal(afterConfirm.json.funding.received, 75000)
     assert.equal(afterConfirm.json.funding.expected, 0)
     assert.equal(afterConfirm.json.funding.stillNeeded, 375000)
+  })
+
+  it('9. Programme funding persistence & /api/public/discover verified-appeals / iftars directory', async () => {
+    // Save programmeFunding via PATCH /api/org
+    const pfRes = await req('/api/org', {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: {
+        programmeFunding: { p1448: { target: 5000000, tracking: 'pledged_and_received', note: 'Full Ramadan goal' } },
+      },
+    })
+    assert.equal(pfRes.status, 200)
+
+    const ws = await req('/api/workspace', { cookie: adminCookie })
+    assert.equal(ws.status, 200)
+    assert.equal(ws.json.org.programmeFunding.p1448.target, 5000000)
+
+    // Before verification: published events appear in iftars, but unverified/in_review orgs stay out of appeals
+    const discBefore = await req('/api/public/discover')
+    assert.equal(discBefore.status, 200)
+    assert.ok(Array.isArray(discBefore.json.iftars) && discBefore.json.iftars.length > 0)
+    assert.equal(discBefore.json.appeals.length, 0)
+    const beforeStr = JSON.stringify(discBefore.json)
+    assert.ok(!beforeStr.includes('Private Financial Donor QA'))
+
+    // Admin verifies Al-Huda demo org
+    const verifyRes = await req('/api/admin/organisations/org_alhuda/verification', {
+      method: 'POST',
+      headers: { 'x-admin-key': 'qa-admin-secret' },
+      body: { status: 'verified' },
+    })
+    assert.equal(verifyRes.status, 200)
+
+    // After verification: appeals include verified org events with real funding progress & zero PII
+    const discAfter = await req('/api/public/discover')
+    assert.equal(discAfter.status, 200)
+    const e15Appeal = discAfter.json.appeals.find((a) => a.eventId === 'e15')
+    assert.ok(e15Appeal, 'Verified org published event should appear in appeals')
+    assert.equal(e15Appeal.verification, 'verified')
+    assert.equal(e15Appeal.funding.target, 450000)
+    assert.equal(e15Appeal.funding.received, 75000)
+    assert.equal(e15Appeal.completed, false)
+    const afterStr = JSON.stringify(discAfter.json)
+    assert.ok(!afterStr.includes('Private Financial Donor QA'))
   })
 })

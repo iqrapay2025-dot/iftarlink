@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, Banknote, CalendarDays, Check, Clock, Copy, Flag, HandHeart, Lock, MapPin, Phone, ShieldCheck, Users } from 'lucide-react'
-import { Alert, Badge, Button, Checkbox, Coverage, EmptyState, Field, Input, Logo, Modal, Select, Skeleton, Textarea, WhatsAppIcon, cn, fmt, formatMoney, useToast } from '../components/ui'
+import { AlertTriangle, Banknote, CalendarDays, Check, Clock, Copy, ExternalLink, Flag, HandHeart, Lock, MapPin, Phone, ShieldCheck, Users } from 'lucide-react'
+import { Alert, Badge, Button, Checkbox, Coverage, CoverageLegend, EmptyState, Field, Input, Logo, Modal, Select, Skeleton, Textarea, WhatsAppIcon, cn, fmt, formatMoney, useToast } from '../components/ui'
 import { Link } from '../lib/router'
 import { useStore } from '../lib/store'
 import { fmtDate, todayIso, type FundingTrackingMode } from '../lib/data'
-import { checkAccountNameMatch, safeHttpUrl, safeImageSrc } from '../lib/trust'
+import { buildDirectionsUrl, checkAccountNameMatch, safeHttpUrl, safeImageSrc } from '../lib/trust'
 
 interface PublicReq {
   id: string
@@ -704,7 +704,7 @@ export function PublicEvent({ id }: { id: string }) {
     <>
       {isPreview && (
         <div className="bg-pine-950 text-ivory-100 text-xs">
-          <div className="max-w-2xl mx-auto px-4 py-2 flex items-center justify-between gap-3">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-3">
             <span className="truncate">Organiser preview · Public event page</span>
             <Link to="/app" className="font-semibold text-gold-400 hover:underline whitespace-nowrap">
               ← Back to workspace
@@ -713,7 +713,7 @@ export function PublicEvent({ id }: { id: string }) {
         </div>
       )}
       <header className="bg-white border-b border-sand-200">
-        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
           <Link to="/"><Logo /></Link>
           <button onClick={() => setReport(true)} className="text-xs font-semibold text-muted inline-flex items-center gap-1 hover:text-clay-600">
             <Flag size={13} />Report this page
@@ -727,7 +727,7 @@ export function PublicEvent({ id }: { id: string }) {
     return (
       <div className="min-h-screen bg-ivory-100">
         {Header}
-        <div className="max-w-2xl mx-auto p-4 space-y-4"><Skeleton className="h-40" /><Skeleton className="h-24" /><Skeleton className="h-64" /></div>
+        <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4"><Skeleton className="h-52" /><Skeleton className="h-28" /><Skeleton className="h-64" /></div>
       </div>
     )
   }
@@ -767,7 +767,8 @@ export function PublicEvent({ id }: { id: string }) {
   const shown = reqs.slice().sort((a, b) => b.stillNeeded / Math.max(b.required, 1) - a.stillNeeded / Math.max(a.required, 1))
   const displayFlyer = safeImageSrc(org.flyerUrl)
   const logoSrc = safeImageSrc(org.logoUrl)
-  const mapsHref = safeHttpUrl(org.trustSignals?.mapsUrl)
+  const mapsHref = buildDirectionsUrl(org.trustSignals?.mapsUrl, [e.venue, org.address, org.city, org.country])
+  const explicitPinHref = safeHttpUrl(org.trustSignals?.mapsUrl)
   const hasBank = Boolean(org.bank?.bank || org.bank?.name || org.bank?.number)
   const nameMatch = checkAccountNameMatch(orgName, org.bank?.name || '')
   const venueLocation = [e.venue, org.address || org.city].filter(Boolean).join(', ')
@@ -784,35 +785,81 @@ export function PublicEvent({ id }: { id: string }) {
   const fundingShown = funding.tracking === 'received_only' ? funding.received : funding.pledged
   const fundingPct = funding.target > 0 ? Math.min(Math.round((fundingShown / funding.target) * 100), 100) : 0
 
+  const overallCoveredPct = Math.round(overallCovered * 100)
+  const overallReceivedPct = Math.round(overallReceived * 100)
+  const overallPledgedOnlyPct = Math.max(overallCoveredPct - overallReceivedPct, 0)
+  const overallNeededPct = Math.max(100 - overallCoveredPct, 0)
+  const heroArt = displayFlyer || '/images/explore-community.jpg?v=2'
+
   return (
-    <div className="min-h-screen bg-ivory-100 pb-28 md:pb-16">
+    <div className="min-h-screen bg-ivory-100 pb-28 md:pb-16 text-left">
       {Header}
-      <div className="bg-pine-900 text-white">
-        <div className="max-w-2xl mx-auto px-4 py-8">
-          <p className="text-sm text-pine-200 flex items-center gap-2 flex-wrap">
-            {logoSrc ? (
-              <img src={logoSrc} alt={orgName} className="size-6 rounded object-cover bg-white shrink-0" />
-            ) : (
-              <span className="size-6 rounded bg-gold-400 text-pine-950 font-display font-bold inline-flex items-center justify-center text-sm">{orgName[0] ?? 'I'}</span>
+      <div className="relative bg-pine-900 text-white overflow-hidden">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_80%_100%,rgba(63,200,120,.28),transparent_60%)]" aria-hidden />
+        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 grid lg:grid-cols-[1.2fr_0.8fr] gap-6 lg:gap-8 items-center">
+          <div className="text-left">
+            <div className="text-sm text-pine-200 flex items-center gap-2.5 flex-wrap">
+              {logoSrc ? (
+                <img src={logoSrc} alt={orgName} className="size-8 rounded-md object-cover bg-white shrink-0 border border-white/20" />
+              ) : (
+                <span className="size-8 rounded-md bg-gold-400 text-pine-950 font-display font-bold inline-flex items-center justify-center text-base shrink-0">{orgName[0] ?? 'I'}</span>
+              )}
+              <b className="text-white text-base">{orgName}</b>
+              <Badge tone={org.verification === 'verified' ? 'green' : 'gold'}>
+                <ShieldCheck size={12} />
+                {org.verification === 'verified' ? 'Verified organisation' : org.verification === 'in_review' ? 'Verification in review' : 'Not yet verified'}
+              </Badge>
+            </div>
+            <h1 className="text-2xl sm:text-4xl font-semibold text-ivory-50 mt-4 leading-tight">{e.name}</h1>
+            <p className="text-pine-100 mt-1 text-sm sm:text-base">{[e.programmeName, `Day ${e.day}`].filter(Boolean).join(' · ')}</p>
+            <ul className="mt-4 space-y-2 text-sm sm:text-[15px]">
+              <li className="flex gap-2.5"><CalendarDays size={18} className="text-gold-400 mt-0.5 shrink-0" /><span>{fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span></li>
+              <li className="flex gap-2.5"><Clock size={18} className="text-gold-400 mt-0.5 shrink-0" /><span>Iftar served at {e.time}{org.timezone ? ` (${org.timezone})` : ''}</span></li>
+              {venueLocation && (
+                <li className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <span className="inline-flex gap-2.5"><MapPin size={18} className="text-gold-400 mt-0.5 shrink-0" /><span>{venueLocation}</span></span>
+                  {mapsHref && (
+                    <a href={mapsHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-gold-400 hover:underline whitespace-nowrap">
+                      <ExternalLink size={12} />Get directions
+                    </a>
+                  )}
+                </li>
+              )}
+              <li className="flex gap-2.5"><Users size={18} className="text-gold-400 mt-0.5 shrink-0" /><span>About {e.expected} guests expected</span></li>
+            </ul>
+            {!closed && (
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                {reqs.length > 0 && (
+                  <Button variant="gold" size="sm" onClick={() => document.getElementById('needs')?.scrollIntoView({ behavior: 'smooth' })}>
+                    <HandHeart size={15} />Pledge food or supplies
+                  </Button>
+                )}
+                {(funding.target > 0 || hasBank) && (
+                  <Button size="sm" onClick={() => setDonateOpen(true)} className="bg-white! text-pine-950! hover:bg-ivory-50!">
+                    <Banknote size={15} />Donate directly
+                  </Button>
+                )}
+                <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} className="inline-flex items-center gap-1.5 min-h-8 sm:min-h-9 px-3 sm:px-3.5 py-1.5 rounded-full border border-white/25 bg-white/10 hover:bg-white/15 text-xs sm:text-[13px] font-semibold text-white whitespace-nowrap">
+                  <WhatsAppIcon size={14} />Share on WhatsApp
+                </a>
+              </div>
             )}
-            <b className="text-white">{orgName}</b>
-            <Badge tone={org.verification === 'verified' ? 'green' : 'gold'}>
-              <ShieldCheck size={12} />
-              {org.verification === 'verified' ? 'Verified organisation' : org.verification === 'in_review' ? 'Verification in review' : 'Not yet verified'}
-            </Badge>
-          </p>
-          <h1 className="text-3xl sm:text-4xl font-semibold text-ivory-50 mt-4 leading-tight">{e.name}</h1>
-          <p className="text-pine-100 mt-1">{[e.programmeName, `Day ${e.day}`].filter(Boolean).join(' · ')}</p>
-          <ul className="mt-5 space-y-2 text-[15px]">
-            <li className="flex gap-2.5"><CalendarDays size={18} className="text-gold-400 mt-0.5 shrink-0" />{fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</li>
-            <li className="flex gap-2.5"><Clock size={18} className="text-gold-400 mt-0.5 shrink-0" />Iftar served at {e.time}{org.timezone ? ` (${org.timezone})` : ''}</li>
-            {venueLocation && <li className="flex gap-2.5"><MapPin size={18} className="text-gold-400 mt-0.5 shrink-0" />{venueLocation}</li>}
-            <li className="flex gap-2.5"><Users size={18} className="text-gold-400 mt-0.5 shrink-0" />About {e.expected} guests expected</li>
-          </ul>
+          </div>
+
+          <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-pine-950/60 shadow-pop aspect-video">
+            <img src={heroArt} alt={`${orgName} community iftar`} className="w-full h-full object-cover block" />
+            <div className="absolute inset-0 bg-linear-to-t from-pine-950/70 via-transparent to-transparent" />
+            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-pine-950/85 border border-white/15 px-3 py-1 text-ivory-50 font-medium backdrop-blur">
+                {closed ? 'Contributions closed' : 'Open for community support'}
+              </span>
+              {org.city && <span className="rounded-full bg-gold-400 px-2.5 py-0.5 text-pine-950 font-bold">{org.city}</span>}
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="max-w-2xl mx-auto px-4 mt-0 py-6 space-y-6">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 text-left">
         {e.status === 'draft' && isPreview && (
           <Alert tone="info" title="Draft preview">This event is currently a private draft. Publish it from your workspace so donors can open this link.</Alert>
         )}
@@ -824,187 +871,240 @@ export function PublicEvent({ id }: { id: string }) {
           </Alert>
         ) : null}
 
-        <section className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
-          <p className="text-[15px] leading-relaxed">{orgName} coordinates free community iftar meals for worshippers and neighbours. Your support with food, supplies, or volunteering helps keep every night organised.</p>
-          <div className="mt-5">
-            <div className="flex justify-between items-baseline mb-2">
-              <p className="font-semibold">Overall progress</p>
-              <p className="text-sm text-muted"><b className="text-pine-800 text-lg font-display">{Math.round(overallCovered * 100)}%</b> pledged</p>
-            </div>
-            <Coverage required={100} pledged={overallCovered * 100} received={overallReceived * 100} height={12} />
-            <p className="text-xs text-muted mt-2">Pledged means promised. Solid green is what has already arrived at the centre. Individual donors are never listed.</p>
-          </div>
-        </section>
+        <div className="grid lg:grid-cols-[1.25fr_0.85fr] gap-6 items-start">
+          <div className="space-y-6 min-w-0">
+            <section className="bg-white rounded-xl border border-sand-200 shadow-card p-5 text-left">
+              <p className="text-[15px] leading-relaxed text-ink">{orgName} coordinates free community iftar meals for worshippers and neighbours. Your support with food, supplies, donations, or volunteering helps keep every night calm and organised.</p>
+              <div className="mt-5 rounded-lg bg-ivory-50 border border-sand-200 p-4 space-y-2.5">
+                <div className="flex flex-wrap justify-between items-baseline gap-2">
+                  <p className="font-semibold text-pine-950">Overall supplies progress</p>
+                  <p className="text-sm text-muted"><b className="text-pine-800 text-lg font-display">{overallCoveredPct}%</b> covered</p>
+                </div>
+                <Coverage required={100} pledged={overallCoveredPct} received={overallReceivedPct} height={12} />
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted pt-0.5">
+                  <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-pine-700" />Have (received): <b className="text-ink tabular-nums">{overallReceivedPct}%</b></span>
+                  <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-gold-400 stripe" />Pledged: <b className="text-ink tabular-nums">{overallPledgedOnlyPct}%</b></span>
+                  <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-ivory-200 border border-sand-300" />Still needed: <b className="text-ink tabular-nums">{overallNeededPct}%</b></span>
+                </div>
+                <p className="text-xs text-muted">Individual donor names and amounts are never listed publicly.</p>
+              </div>
+            </section>
 
-        <section aria-labelledby="needs">
-          <h2 id="needs" className="text-2xl font-semibold mb-1">What is needed</h2>
-          <p className="text-sm text-muted mb-4">Tap an item to offer some. You can give any amount, in full or in part.</p>
-          {shown.length === 0 ? (
-            <div className="bg-white rounded-lg border border-sand-200 p-5 text-sm text-muted">
-              No food or supply items have been listed for this night yet. You can still contact the organisers directly below.
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {shown.map((r) => (
-                <li key={r.id} className="bg-white rounded-lg border border-sand-200 p-4">
-                  <div className="flex justify-between gap-3 items-start">
-                    <div><p className="font-semibold">{r.item}</p><p className="text-[13px] text-muted">{r.notes || r.unit}</p></div>
-                    {r.stillNeeded > 0 ? (
-                      <p className="text-right"><span className="font-display text-xl font-semibold text-clay-600 tabular-nums">{fmt(r.stillNeeded)}</span><span className="block text-xs text-muted">{r.unit} still needed</span></p>
+            <section aria-labelledby="needs" className="text-left">
+              <div className="mb-4">
+                <h2 id="needs" className="text-xl sm:text-2xl font-semibold text-pine-950">What is needed</h2>
+                <p className="text-sm text-muted mt-0.5">Tap an item to pledge any amount, in full or in part.</p>
+              </div>
+              {shown.length === 0 ? (
+                <div className="bg-white rounded-xl border border-sand-200 p-5 text-sm text-muted">
+                  No food or supply items have been listed for this night yet. You can still support financially or contact the organisers on the right.
+                </div>
+              ) : (
+                <ul className="space-y-3">
+                  {shown.map((r) => (
+                    <li key={r.id} className="bg-white rounded-xl border border-sand-200 shadow-card p-4 text-left hover:border-pine-500/40 transition-colors">
+                      <div className="flex flex-wrap justify-between gap-3 items-start">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-ink text-base">{r.item}</p>
+                          <p className="text-[13px] text-muted">{r.notes || `${fmt(r.required)} ${r.unit} total needed`}</p>
+                        </div>
+                        {r.stillNeeded > 0 ? (
+                          <div className="text-left sm:text-right">
+                            <span className="font-display text-xl font-semibold text-clay-600 tabular-nums">{fmt(r.stillNeeded)}</span>
+                            <span className="block text-xs text-muted">{r.unit} still needed</span>
+                          </div>
+                        ) : (
+                          <Badge tone="green"><Check size={12} />Fully pledged</Badge>
+                        )}
+                      </div>
+                      <div className="my-3"><Coverage required={r.required} pledged={r.pledged} received={r.received} height={9} /></div>
+                      <div className="flex flex-wrap justify-between items-center gap-2">
+                        <div className="text-xs text-muted tabular-nums space-x-2">
+                          <span><b className="text-pine-800">{fmt(r.received)}</b> have</span>
+                          <span>·</span>
+                          <span><b className="text-ink">{fmt(r.pledged)}</b> pledged</span>
+                          <span>·</span>
+                          <span>{fmt(r.required)} {r.unit} goal</span>
+                        </div>
+                        <Button size="sm" variant={r.stillNeeded > 0 ? 'primary' : 'secondary'} disabled={!!closed} onClick={() => setPledge(r)}><HandHeart size={15} />{r.stillNeeded > 0 ? 'Pledge' : 'Offer extra'}</Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {shown.length > 0 && <div className="mt-3"><CoverageLegend /></div>}
+            </section>
+
+            <section id="volunteer" className="bg-white rounded-xl border border-sand-200 shadow-card p-5 text-left">
+              <div className="flex items-start gap-3">
+                <span className="size-10 rounded-full bg-gold-400 text-pine-950 flex items-center justify-center shrink-0"><Users size={19} /></span>
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-semibold text-pine-950">Volunteer with us</h2>
+                  <p className="text-sm text-muted mt-0.5">{roles.length === 0 ? 'No volunteer roles have been opened for this event yet.' : openPlaces > 0 ? `${openPlaces} places still open across ${roles.length} roles.` : 'All roles are currently full, but you can join the waiting list.'}</p>
+                </div>
+              </div>
+              {roles.length > 0 && (
+                <>
+                  <ul className="mt-4 divide-y divide-sand-200">
+                    {roles.map((r) => (
+                      <li key={r.id} className="py-2.5 flex justify-between items-center gap-3 text-sm">
+                        <span className="min-w-0"><b className="text-ink">{r.name}</b><span className="block text-xs text-muted">{r.shift}</span></span>
+                        {r.gap > 0 ? <Badge tone="gold">{r.gap} needed</Badge> : <Badge tone="green">Full</Badge>}
+                      </li>
+                    ))}
+                  </ul>
+                  <Button className="w-full sm:w-auto mt-4" size="lg" variant="secondary" disabled={!!closed} onClick={() => setVol(true)}><Users size={17} />Register to volunteer</Button>
+                </>
+              )}
+            </section>
+          </div>
+
+          <div className="space-y-6 lg:sticky lg:top-6 text-left">
+            <section id="donate" className="bg-white rounded-xl border border-sand-200 shadow-card p-5 text-left">
+              <div className="flex items-start gap-3">
+                <span className="size-10 rounded-full bg-pine-900 text-gold-400 flex items-center justify-center shrink-0"><Banknote size={19} /></span>
+                <div>
+                  <h2 className="text-xl font-semibold text-pine-950">Support financially</h2>
+                  <p className="text-xs sm:text-sm text-muted mt-0.5">Send directly to the mosque’s own account below, then log your amount so progress updates.</p>
+                </div>
+              </div>
+
+              {funding.target > 0 && (
+                <div className="mt-4 rounded-lg border border-sand-200 bg-ivory-50 p-4 space-y-2.5">
+                  <div className="flex flex-wrap justify-between items-start gap-2">
+                    <div>
+                      <p className="font-semibold text-ink">Monetary goal</p>
+                      {funding.note && <p className="text-xs text-muted mt-0.5">{funding.note}</p>}
+                    </div>
+                    {funding.stillNeeded > 0 ? (
+                      <p className="text-left sm:text-right">
+                        <span className="font-display text-lg font-semibold text-clay-600 tabular-nums">{formatMoney(funding.stillNeeded, org.currency)}</span>
+                        <span className="block text-[11px] text-muted">still needed</span>
+                      </p>
                     ) : (
-                      <Badge tone="green"><Check size={12} />Fully pledged</Badge>
+                      <Badge tone="green"><Check size={12} />Goal reached</Badge>
                     )}
                   </div>
-                  <div className="my-3"><Coverage required={r.required} pledged={r.pledged} received={r.received} /></div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs text-muted tabular-nums">{fmt(r.pledged)} of {fmt(r.required)} {r.unit} pledged</span>
-                    <Button size="sm" variant={r.stillNeeded > 0 ? 'primary' : 'secondary'} disabled={!!closed} onClick={() => setPledge(r)}><HandHeart size={15} />{r.stillNeeded > 0 ? 'Pledge' : 'Offer extra'}</Button>
+                  <Coverage
+                    required={funding.target}
+                    pledged={funding.tracking === 'received_only' ? funding.received : funding.pledged}
+                    received={funding.received}
+                    height={12}
+                  />
+                  <div className="flex flex-wrap justify-between gap-2 text-xs text-muted tabular-nums">
+                    <span>
+                      <b className="text-ink">{formatMoney(fundingShown, org.currency)}</b> of {formatMoney(funding.target, org.currency)} ({fundingPct}%)
+                    </span>
+                    <span>{funding.count} {funding.count === 1 ? 'contribution' : 'contributions'} logged</span>
                   </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section id="volunteer" className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
-          <h2 className="text-2xl font-semibold">Volunteer with us</h2>
-          {roles.length === 0 ? (
-            <p className="text-sm text-muted mt-1">No volunteer roles have been opened for this event yet.</p>
-          ) : (
-            <>
-              <p className="text-sm text-muted mt-1">{openPlaces > 0 ? `${openPlaces} places still open across ${roles.length} roles.` : 'All roles are currently full, but you can join the waiting list.'}</p>
-              <ul className="mt-4 divide-y divide-sand-200">
-                {roles.map((r) => (
-                  <li key={r.id} className="py-2.5 flex justify-between gap-3 text-sm">
-                    <span><b>{r.name}</b><span className="block text-xs text-muted">{r.shift}</span></span>
-                    {r.gap > 0 ? <Badge tone="gold">{r.gap} needed</Badge> : <Badge tone="green">Full</Badge>}
-                  </li>
-                ))}
-              </ul>
-              <Button className="w-full mt-4" size="lg" variant="secondary" disabled={!!closed} onClick={() => setVol(true)}><Users size={17} />Register to volunteer</Button>
-            </>
-          )}
-        </section>
-
-        <section id="donate" className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
-          <h2 className="text-2xl font-semibold">Prefer to give money?</h2>
-          <p className="text-sm text-muted mt-1">IftarLink does not take payments. Send directly to the organisation’s official account below, then log your amount so the progress updates.</p>
-
-          {funding.target > 0 && (
-            <div className="mt-4 rounded-lg border border-sand-200 bg-ivory-50 p-4 space-y-2.5">
-              <div className="flex flex-wrap justify-between items-start gap-2">
-                <div>
-                  <p className="font-semibold text-ink">Monetary goal</p>
-                  {funding.note && <p className="text-xs text-muted mt-0.5">{funding.note}</p>}
-                </div>
-                {funding.stillNeeded > 0 ? (
-                  <p className="text-right">
-                    <span className="font-display text-lg font-semibold text-clay-600 tabular-nums">{formatMoney(funding.stillNeeded, org.currency)}</span>
-                    <span className="block text-[11px] text-muted">still needed</span>
+                  <p className="text-[11px] text-muted leading-relaxed">
+                    {funding.tracking === 'received_only'
+                      ? `Showing confirmed receipts only.${funding.expected > 0 ? ` ${formatMoney(funding.expected, org.currency)} reported by donors awaiting organiser confirmation.` : ''}`
+                      : 'Light green shows donor-reported transfers & pledges. Solid dark green is confirmed received by the organisers.'}
                   </p>
-                ) : (
-                  <Badge tone="green"><Check size={12} />Goal reached</Badge>
-                )}
+                </div>
+              )}
+
+              {org.verification !== 'verified' && (
+                <div className="mt-3">
+                  <Alert tone="warn" title="Verification not yet completed">
+                    IftarLink has not completed independent verification for this organisation yet. Call the official mosque phone below to confirm these bank details before transferring money.
+                  </Alert>
+                </div>
+              )}
+              {hasBank ? (
+                <div className="rounded-lg bg-ivory-100 border border-sand-200 p-4 mt-3 text-sm space-y-1.5">
+                  <p><b>Bank:</b> {org.bank.bank || '—'}</p>
+                  <p><b>Account name:</b> {org.bank.name || '—'}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p><b>Account number:</b> <span className="font-mono font-semibold text-pine-950">{org.bank.number || '—'}</span></p>
+                    {org.bank.number && (
+                      <button type="button" onClick={() => { navigator.clipboard?.writeText(org.bank.number); toast('Account number copied') }} className="inline-flex items-center gap-1 text-xs font-semibold text-pine-700 hover:underline shrink-0">
+                        <Copy size={12} />Copy
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-md bg-ivory-100 p-4 mt-3 text-sm text-muted">
+                  No receiving bank account listed yet. Contact the organisers directly using the official phone/email below before sending money.
+                </div>
+              )}
+              {(funding.target > 0 || hasBank) && (
+                <div className="mt-4">
+                  <Button className="w-full" size="lg" disabled={!!closed} onClick={() => setDonateOpen(true)}>
+                    <Banknote size={18} />
+                    {funding.target > 0 ? 'I donated / want to pledge an amount' : 'Record a monetary donation'}
+                  </Button>
+                </div>
+              )}
+              {displayFlyer && (
+                <div className="mt-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Official Donation Flyer</p>
+                  <a href={displayFlyer} target="_blank" rel="noreferrer" className="block rounded-lg border border-sand-200 bg-ivory-50 p-2 hover:border-pine-500">
+                    <img src={displayFlyer} alt={`${orgName} donation flyer`} className="max-h-80 w-full object-contain rounded" />
+                  </a>
+                </div>
+              )}
+              <div className="mt-4 rounded-lg border border-sand-200 bg-ivory-50 p-3.5 space-y-2 text-xs">
+                <p className="font-semibold text-ink flex items-center gap-1.5"><ShieldCheck size={14} className="text-pine-700" /> Anti-fraud transparency checks</p>
+                <ul className="space-y-1.5 text-muted">
+                  <li className="flex items-center gap-2">
+                    <Badge tone={org.verification === 'verified' ? 'green' : 'gold'}>{org.verification === 'verified' ? 'Passed' : 'Pending'}</Badge>
+                    <span>IftarLink human leadership &amp; institutional review</span>
+                  </li>
+                  {hasBank && (
+                    <li className="flex items-center gap-2">
+                      <Badge tone={nameMatch.status === 'match' ? 'green' : 'gold'}>{nameMatch.status === 'match' ? 'Matched' : 'Caution'}</Badge>
+                      <span>{nameMatch.label}</span>
+                    </li>
+                  )}
+                  {org.trustSignals?.imamName && (
+                    <li className="flex items-center gap-2">
+                      <Badge tone="green">Listed</Badge>
+                      <span>Lead contact: {org.trustSignals.imamName}{org.trustSignals.treasurerName ? ` · 2nd officer: ${org.trustSignals.treasurerName}` : ''}</span>
+                    </li>
+                  )}
+                  {explicitPinHref && (
+                    <li className="flex items-center gap-2">
+                      <Badge tone="green">Location</Badge>
+                      <a href={explicitPinHref} target="_blank" rel="noreferrer" className="text-pine-700 font-semibold hover:underline">Verify physical mosque/venue on Google Maps</a>
+                    </li>
+                  )}
+                </ul>
               </div>
-              <Coverage
-                required={funding.target}
-                pledged={funding.tracking === 'received_only' ? funding.received : funding.pledged}
-                received={funding.received}
-                height={12}
-              />
-              <div className="flex flex-wrap justify-between gap-2 text-xs text-muted tabular-nums">
-                <span>
-                  <b className="text-ink">{formatMoney(fundingShown, org.currency)}</b> of {formatMoney(funding.target, org.currency)} ({fundingPct}%)
-                </span>
-                <span>{funding.count} {funding.count === 1 ? 'contribution' : 'contributions'} logged</span>
+              <div className="mt-3"><Alert tone="warn" title="Stay safe">Before sending any money, call the official number below to confirm these details. We will never ask for payment through a private chat.</Alert></div>
+            </section>
+
+            <section className="bg-white rounded-xl border border-sand-200 shadow-card p-5 text-left space-y-4">
+              <div>
+                <h2 className="text-xl font-semibold text-pine-950">Official contact &amp; share</h2>
+                {e.contact && <p className="text-sm text-ink mt-2">{e.contact}</p>}
+                {org.email && <p className="text-sm text-muted">{org.email}</p>}
+                <div className="flex flex-wrap gap-2 mt-3">
+                  {org.phone && (
+                    <a href={`tel:${org.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-2 min-h-9 px-3.5 py-1.5 rounded-full border border-sand-300 bg-white text-xs sm:text-sm font-semibold hover:bg-ivory-50">
+                      <Phone size={14} />Call
+                    </a>
+                  )}
+                  {mapsHref && (
+                    <a href={mapsHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 min-h-9 px-3.5 py-1.5 rounded-full border border-sand-300 bg-white text-xs sm:text-sm font-semibold hover:bg-ivory-50">
+                      <ExternalLink size={14} />Directions
+                    </a>
+                  )}
+                </div>
               </div>
-              <p className="text-[11px] text-muted leading-relaxed">
-                {funding.tracking === 'received_only'
-                  ? `Showing confirmed receipts only.${funding.expected > 0 ? ` ${formatMoney(funding.expected, org.currency)} reported by donors awaiting organiser confirmation.` : ''}`
-                  : 'Light green shows donor-reported transfers & pledges. Solid dark green is confirmed received by the organisers.'}
-              </p>
-            </div>
-          )}
-
-          {org.verification !== 'verified' && (
-            <div className="mt-3">
-              <Alert tone="warn" title="Verification not yet completed">
-                IftarLink has not completed independent verification for this organisation yet. Call the official mosque phone below to confirm these bank details before transferring money.
-              </Alert>
-            </div>
-          )}
-          {hasBank ? (
-            <div className="rounded-md bg-ivory-100 p-4 mt-3 text-sm space-y-1">
-              <p><b>Bank:</b> {org.bank.bank || '—'}</p>
-              <p><b>Account name:</b> {org.bank.name || '—'}</p>
-              <p><b>Account number:</b> {org.bank.number || '—'}</p>
-            </div>
-          ) : (
-            <div className="rounded-md bg-ivory-100 p-4 mt-3 text-sm text-muted">
-              No receiving bank account listed yet. Contact the organisers directly using the official phone/email below before sending money.
-            </div>
-          )}
-          {(funding.target > 0 || hasBank) && (
-            <div className="mt-4">
-              <Button className="w-full" size="lg" disabled={!!closed} onClick={() => setDonateOpen(true)}>
-                <Banknote size={18} />
-                {funding.target > 0 ? 'I donated / want to pledge an amount' : 'Record a monetary donation'}
-              </Button>
-            </div>
-          )}
-          {displayFlyer && (
-            <div className="mt-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Official Donation Flyer (uploaded by organiser)</p>
-              <a href={displayFlyer} target="_blank" rel="noreferrer" className="block rounded-lg border border-sand-200 bg-ivory-50 p-2 hover:border-pine-500">
-                <img src={displayFlyer} alt={`${orgName} donation flyer`} className="max-h-96 w-full object-contain rounded" />
-              </a>
-            </div>
-          )}
-          <div className="mt-4 rounded-lg border border-sand-200 bg-ivory-50 p-3.5 space-y-2 text-xs">
-            <p className="font-semibold text-ink flex items-center gap-1.5"><ShieldCheck size={14} className="text-pine-700" /> Anti-fraud transparency checks</p>
-            <ul className="space-y-1.5 text-muted">
-              <li className="flex items-center gap-2">
-                <Badge tone={org.verification === 'verified' ? 'green' : 'gold'}>{org.verification === 'verified' ? 'Passed' : 'Pending'}</Badge>
-                <span>IftarLink human leadership &amp; institutional review</span>
-              </li>
-              {hasBank && (
-                <li className="flex items-center gap-2">
-                  <Badge tone={nameMatch.status === 'match' ? 'green' : 'gold'}>{nameMatch.status === 'match' ? 'Matched' : 'Caution'}</Badge>
-                  <span>{nameMatch.label}</span>
-                </li>
-              )}
-              {org.trustSignals?.imamName && (
-                <li className="flex items-center gap-2">
-                  <Badge tone="green">Listed</Badge>
-                  <span>Lead contact: {org.trustSignals.imamName}{org.trustSignals.treasurerName ? ` · 2nd officer: ${org.trustSignals.treasurerName}` : ''}</span>
-                </li>
-              )}
-              {mapsHref && (
-                <li className="flex items-center gap-2">
-                  <Badge tone="green">Location</Badge>
-                  <a href={mapsHref} target="_blank" rel="noreferrer" className="text-pine-700 font-semibold hover:underline">Verify physical mosque/venue on Google Maps</a>
-                </li>
-              )}
-            </ul>
+              <div className="pt-4 border-t border-sand-200 space-y-2.5">
+                <p className="text-sm font-semibold text-ink">Help spread the word</p>
+                <div className="flex flex-wrap gap-2">
+                  <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} className="flex-1 inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 rounded-full bg-[#1f8f4f] hover:bg-[#177a42] text-white text-xs sm:text-sm font-semibold whitespace-nowrap"><WhatsAppIcon size={16} />Share on WhatsApp</a>
+                  <Button size="md" variant="secondary" onClick={() => { navigator.clipboard?.writeText(url); toast('Link copied') }}><Copy size={15} />Copy link</Button>
+                </div>
+              </div>
+            </section>
+            <p className="text-xs text-muted leading-relaxed"><Lock size={12} className="inline mr-1" />Your details are only seen by the organisers. Pages never show donor names, phone numbers or amounts.</p>
           </div>
-          <div className="mt-3"><Alert tone="warn" title="Stay safe">Before sending any money, call the official number below to confirm these details. We will never ask for payment through a private chat.</Alert></div>
-        </section>
-
-        <section className="bg-white rounded-xl border border-sand-200 shadow-card p-5">
-          <h2 className="text-2xl font-semibold">Official contact</h2>
-          {e.contact && <p className="text-sm mt-2">{e.contact}</p>}
-          {org.email && <p className="text-sm text-muted">{org.email}</p>}
-          <div className="flex gap-2 mt-3">{org.phone && <a href={`tel:${org.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-full border border-sand-300 bg-white text-sm font-semibold hover:bg-ivory-50"><Phone size={15} />Call</a>}</div>
-        </section>
-
-        <section className="text-center">
-          <p className="font-semibold mb-3">Help spread the word</p>
-          <div className="flex flex-wrap gap-2.5 justify-center">
-            <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} className="inline-flex items-center gap-2 min-h-12 px-5 sm:px-6 py-2.5 rounded-full bg-[#1f8f4f] hover:bg-[#177a42] text-white text-sm sm:text-base font-semibold"><WhatsAppIcon size={17} />Share on WhatsApp</a>
-            <Button size="lg" variant="secondary" onClick={() => { navigator.clipboard?.writeText(url); toast('Link copied') }}><Copy size={16} />Copy link</Button>
-          </div>
-        </section>
-        <p className="text-xs text-muted text-center leading-relaxed"><Lock size={12} className="inline mr-1" />Your details are only seen by the organisers. Pages never show donor names, phone numbers or amounts.</p>
+        </div>
       </div>
 
       <div className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-sand-200 px-4 pt-3.5 pb-safe shadow-[0_-8px_24px_-12px_rgb(11_43_35/0.12)] z-30">

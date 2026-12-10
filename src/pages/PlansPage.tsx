@@ -1,149 +1,80 @@
-import { Building2, Check, FileSpreadsheet, HandCoins, HeartHandshake, Layers, Lock, PackagePlus, ShieldCheck } from 'lucide-react'
-import { Alert, Badge, Button, Reveal, cn } from '../components/ui'
+import { Building2, Check, FileSpreadsheet, HandCoins, Lock, ShieldCheck } from 'lucide-react'
+import { Badge, Button, Reveal, cn } from '../components/ui'
 import { CtaBand, PageHero, SectionHead } from '../components/SiteLayout'
 import { Faq } from './SitePages'
 
-const tiers = [
+const plans = [
   {
-    name: 'Free',
-    badge: { tone: 'green' as const, text: 'Core at launch' },
-    label: 'Free at launch',
-    audience: 'Small mosques and community organisations',
+    name: 'Mosque & Community Workspace',
+    badge: { tone: 'green' as const, text: 'Included free' },
+    price: 'Free',
+    audience: 'For mosques, MSAs, and community Ramadan committees',
     highlight: false,
     items: [
-      'Core programme and event creation',
-      'Custom food & supply requirements with flexible units',
-      'One-time and recurring pledge & receipt tracking',
-      'Manual cash and bank-transfer records',
-      'Basic volunteer coordination and shift sign-ups',
-      'Lightweight, WhatsApp-shareable public event pages',
-      'Basic readiness dashboard',
+      'Full Ramadan programme and nightly event scheduling',
+      'Custom food & supply needs with live coverage bars',
+      'Monetary goals and live donor donation progress',
+      'Direct bank account display once your mosque is verified',
+      'Recurring sponsor tracking across multiple days',
+      'Volunteer role publishing and shift sign-ups',
+      'Pickup and kitchen delivery task tracking',
+      'Lightweight WhatsApp-ready public event pages',
     ],
     cta: { label: 'Get started free', to: '/signup', variant: 'primary' as const },
   },
   {
-    name: 'Pro',
-    badge: { tone: 'gold' as const, text: 'Proposed future tier' },
-    label: 'Pricing to be validated',
-    audience: 'Organisations with more complex or frequent programmes',
+    name: 'Foundations & Multi-Branch',
+    badge: { tone: 'gold' as const, text: 'Partner support' },
+    price: 'Talk to us',
+    audience: 'For mosque networks, charities, and institutional sponsors',
     highlight: true,
     items: [
-      'Everything in Free',
-      'Advanced programme reports and exports',
-      'Expanded team roles and module permissions',
-      'Automated reminders where consented',
-      'More detailed volunteer and logistics tools',
-      'Customisable public contribution pages',
-      'Additional programme and event capacity',
+      'Everything in the free mosque workspace',
+      'Consolidated reporting across multiple branches or mosques',
+      'Custom team roles and committee permissions',
+      'Guided onboarding for large Ramadan feeding programmes',
+      'Optional consent-based donor & volunteer reminders',
+      'Dedicated setup and operational support',
     ],
-    cta: { label: 'Join the Nigeria pilot', to: '/contact', variant: 'gold' as const },
-  },
-  {
-    name: 'Enterprise',
-    badge: { tone: 'neutral' as const, text: 'Proposed future tier' },
-    label: 'Custom / sponsored',
-    audience: 'Large organisations, foundations and multi-branch networks',
-    highlight: false,
-    items: [
-      'Everything in Pro',
-      'Multi-branch oversight across locations',
-      'Consolidated reporting for leadership or sponsors',
-      'Advanced workspace administration',
-      'Custom integrations with approved tools',
-      'Guided onboarding and data migration assistance',
-      'Dedicated operational support',
-    ],
-    cta: { label: 'Discuss a partnership', to: '/contact', variant: 'secondary' as const },
+    cta: { label: 'Contact our team', to: '/contact', variant: 'gold' as const },
   },
 ]
 
-const principles = [
-  [
-    Layers,
-    'Free to coordinate, paid to scale',
-    'Essential tools for organising community iftars stay accessible, while advanced organisational capabilities may be paid later. We do not promise every feature will stay free forever.',
-  ],
+const promises = [
   [
     HandCoins,
-    'No cut of charitable donations',
-    'IftarLink does not take a percentage of charitable donations as its default business model, and never deducts platform fees from a donation or pledge without an explicit separate arrangement.',
+    'Zero cut of donations',
+    'IftarLink never takes a percentage of charitable donations. Every naira donated goes directly towards your iftar.',
   ],
   [
     ShieldCheck,
-    'No community funds handled in MVP',
-    'At launch, IftarLink does not collect, process, hold or route money. Organisations keep using their own verified bank accounts and cash-handling practices.',
+    'Direct to your bank',
+    'Money never passes through IftarLink. Supporters transfer straight to your mosque’s own verified bank account.',
   ],
   [
     Lock,
     'Donor data is never sold',
-    'We never sell donor identities, contributor contact details or individual giving histories, and never expose private records to corporate sponsors, foundations or suppliers.',
-  ],
-  [
-    Check,
-    'Safety & export never paywalled',
-    'Core safety controls, privacy defaults, server-side permissions and your right to export your organisation’s data are never conditional on a paid subscription.',
+    'We never sell, rent, or expose donor names, phone numbers, or giving histories to anyone.',
   ],
   [
     FileSpreadsheet,
-    'Billing separate from charity records',
-    'Any future subscription invoices and service revenue are strictly separated from charitable contribution records, with clear terms, renewal dates and cancellation paths.',
+    'Your records belong to you',
+    'Your committee retains full ownership of your programmes, pledge records, and volunteer lists.',
   ],
-]
-
-const addons = [
-  'Optional SMS or approved WhatsApp Business messaging packages, priced transparently to cover provider and service costs—with full consent and opt-outs.',
-  'Custom organisation domains and branded public contribution pages.',
-  'Optional onboarding, configuration, committee training and data migration services.',
-  'Advanced reporting packages for organisations or institutional partners needing consolidated programme views.',
-  'Optional integrations with approved accounting, communications or operational tools.',
-]
-
-const partnerships = [
-  'Corporate social responsibility (CSR) partnerships funding platform access or clearly defined community programmes.',
-  'Foundation and NGO partnerships sponsoring beneficiary networks with aggregate, privacy-preserving programme reporting.',
-  'Disclosed food and supply vendor partnerships offering optional discounts—organisations stay free to choose suppliers, with no implied endorsement.',
-  'Sponsored access: donors, foundations or corporates may underwrite plans for mosques without ever gaining access to private donor or workspace records.',
-]
-
-const phases = [
-  {
-    n: '01',
-    t: 'Adoption & validation',
-    d: 'Core product free during our Nigeria pilot. Keep WhatsApp, phone calls and manual lists as a fallback while we measure activation, repeat use and real value.',
-  },
-  {
-    n: '02',
-    t: 'Paid advanced capabilities',
-    d: 'Identify recurring administrative pain points and willingness to pay, then pilot Pro subscriptions and optional add-ons with transparent, validated pricing.',
-  },
-  {
-    n: '03',
-    t: 'Institutional partnerships',
-    d: 'Serve multi-branch networks, foundations and corporate partners through Enterprise plans, sponsored access and formal partnership agreements.',
-  },
-  {
-    n: '04',
-    t: 'Year-round expansion',
-    d: 'Only after Ramadan workflows are validated: weekly community meals, Jumu’ah meal distribution, food drives, charitable food distribution, conference catering and Eid food distribution.',
-  },
 ]
 
 const plansFaqs = [
   [
-    'Why are there no prices listed for Pro and Enterprise?',
-    'We will not treat pricing hypotheses as final until we have completed pilot feedback, support-cost modelling and willingness-to-pay testing with mosques of different sizes in Nigeria (with currency and billing interval configurable for other regions).',
+    'Is it really free for mosques?',
+    'Yes. All core tools for planning Ramadan nights, tracking food and cash donations, managing sponsors, and coordinating volunteers are free for mosques and Muslim communities.',
   ],
   [
-    'Will IftarLink ever take a percentage of our iftar donations?',
-    'No. Taking a percentage of charitable donations is not our default business model. In the MVP, no money passes through IftarLink at all. If payment processing is ever considered later, it will follow full legal, safeguarding and reconciliation reviews.',
+    'Does IftarLink take any percentage from donations?',
+    'Never. Donations go straight into your mosque’s own bank account. We do not handle community funds or deduct any fee from donations.',
   ],
   [
-    'If a foundation sponsors our subscription, can they see our donors?',
-    'Never. Sponsored or grant-funded access covers your workspace plan without granting the sponsor access to private donor identities, contact details or individual giving records. Any partnership reporting is strictly aggregate or consent-based.',
-  ],
-  [
-    'What happens to our records if a paid plan expires or changes?',
-    'Organisation data and team membership remain independent of subscription status. A billing issue will never corrupt or erase operational records, and core data export controls are never locked behind a paid plan.',
+    'If a sponsor or foundation supports a multi-branch network, can they see donor phone numbers?',
+    'No. Donor contact details stay private with each mosque’s committee. Any partnership summaries only show overall totals.',
   ],
 ]
 
@@ -151,46 +82,39 @@ export function PlansPage() {
   return (
     <>
       <PageHero
-        eyebrow="Plans & sustainability"
-        title="Free to coordinate, paid to scale"
-        desc="IftarLink launches with a free core coordination experience for mosques and communities. Long-term sustainability comes from optional advanced tiers, services and partnerships—never from taking a cut of donations or selling donor data."
+        eyebrow="Plans"
+        title="Free for mosques & Muslim communities"
+        desc="Run your full Ramadan iftar programme at zero cost. Donations go straight to your mosque’s own bank account — IftarLink never takes a cut."
+        image={{ src: '/images/organisations-committee.jpg?v=2', alt: 'Mosque Ramadan committee planning an iftar programme' }}
       >
         <Button variant="gold" size="lg" to="/signup">Get started free</Button>
-        <Button size="lg" to="/contact" className="bg-transparent! border border-white/30 hover:bg-white/10!">Join the Nigeria pilot</Button>
+        <Button size="lg" to="/contact" className="bg-transparent! border border-white/30 hover:bg-white/10!">Talk to our team</Button>
       </PageHero>
 
-      <section className="px-4 sm:px-10 lg:px-12 pt-10 sm:pt-12">
-        <Reveal>
-          <Alert tone="info" title="Working model — no approved prices yet">
-            The Free, Pro and Enterprise tiers below are proposed future packaging from our working strategy, not a final pricing commitment. Core coordination launches free while we validate real operational needs and willingness to pay with pilot organisations in Nigeria.
-          </Alert>
-        </Reveal>
-      </section>
-
-      <section className="px-4 sm:px-10 lg:px-12 py-14">
+      <section className="px-4 sm:px-10 lg:px-12 py-10 sm:py-14">
         <SectionHead
-          eyebrow="Proposed future tiers"
-          title="Built to keep essential coordination accessible"
-          desc="Small mosques stay able to coordinate core iftar programmes at no cost, while larger or multi-branch organisations get clear value if they opt for advanced administration."
+          eyebrow="Simple & transparent"
+          title="Everything your committee needs, ready today"
+          desc="Built to stay accessible for every local mosque while supporting larger multi-branch networks."
         />
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5 mt-10 items-stretch">
-          {tiers.map((tier, i) => (
-            <Reveal key={tier.name} delay={i * 90} className="h-full">
+        <div className="grid md:grid-cols-2 gap-4 sm:gap-6 mt-8 sm:mt-10 max-w-4xl mx-auto items-stretch">
+          {plans.map((tier, i) => (
+            <Reveal key={tier.name} dir={i === 0 ? 'left' : 'right'} delay={i * 90} className="h-full">
               <div
                 className={cn(
-                  'rounded-xl border p-6 flex flex-col h-full transition-all',
+                  'rounded-xl border p-5 sm:p-7 flex flex-col h-full transition-all',
                   tier.highlight
                     ? 'bg-pine-900 text-white border-pine-800 shadow-pop'
                     : 'bg-white border-sand-200 hover:border-pine-500 hover:shadow-card',
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className={cn('text-2xl font-bold', tier.highlight ? 'text-ivory-50' : 'text-ink')}>{tier.name}</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className={cn('text-lg sm:text-xl font-bold', tier.highlight ? 'text-ivory-50' : 'text-ink')}>{tier.name}</h3>
                   <Badge tone={tier.badge.tone}>{tier.badge.text}</Badge>
                 </div>
-                <p className={cn('text-sm font-semibold mt-3', tier.highlight ? 'text-gold-400' : 'text-pine-700')}>{tier.label}</p>
+                <p className={cn('text-2xl sm:text-3xl font-extrabold mt-3', tier.highlight ? 'text-gold-400' : 'text-pine-900')}>{tier.price}</p>
                 <p className={cn('text-sm mt-1', tier.highlight ? 'text-white/75' : 'text-muted')}>{tier.audience}</p>
-                <ul className="mt-6 space-y-2.5 text-sm flex-1">
+                <ul className="mt-5 space-y-2.5 text-sm flex-1">
                   {tier.items.map((item) => (
                     <li key={item} className="flex gap-2.5">
                       <span
@@ -216,23 +140,23 @@ export function PlansPage() {
         </div>
       </section>
 
-      <section className="px-4 sm:px-10 lg:px-12 pb-16">
+      <section className="px-4 sm:px-10 lg:px-12 pb-12 sm:pb-16">
         <SectionHead
-          eyebrow="Commercial safeguards"
-          title="Six principles that protect charitable trust"
-          desc="Sustainable revenue must strengthen—never undermine—the trust and voluntary spirit on which community giving depends."
+          eyebrow="Our commitment"
+          title="Four promises that protect your mosque’s trust"
+          desc="Community giving relies on clarity and amanah. These principles apply to every organisation on IftarLink."
         />
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-10">
-          {principles.map(([Icon, title, desc], i) => {
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-8 sm:mt-10">
+          {promises.map(([Icon, title, desc], i) => {
             const Ic = Icon as typeof Lock
             return (
               <Reveal key={title as string} delay={i * 70}>
-                <div className="rounded-xl border border-sand-200 p-6 h-full hover:-translate-y-1 hover:shadow-pop transition-all">
+                <div className="rounded-xl border border-sand-200 p-4 sm:p-5 h-full hover:-translate-y-1 hover:shadow-pop transition-all">
                   <span className="size-10 rounded-full bg-gold-400 text-pine-950 flex items-center justify-center">
                     <Ic size={19} />
                   </span>
-                  <h3 className="font-bold text-lg mt-4">{title as string}</h3>
-                  <p className="text-sm text-muted mt-2 leading-relaxed">{desc as string}</p>
+                  <h3 className="font-bold text-base sm:text-lg mt-3.5">{title as string}</h3>
+                  <p className="text-sm text-muted mt-1.5 leading-relaxed">{desc as string}</p>
                 </div>
               </Reveal>
             )
@@ -240,70 +164,25 @@ export function PlansPage() {
         </div>
       </section>
 
-      <section className="px-4 sm:px-10 lg:px-12 pb-16">
-        <div className="grid lg:grid-cols-2 gap-6">
-          <Reveal dir="left">
-            <div className="rounded-xl bg-ivory-100 p-6 sm:p-8 h-full">
-              <div className="flex items-center gap-2.5 text-pine-800">
-                <PackagePlus size={20} />
-                <p className="text-[11px] font-semibold tracking-widest uppercase">Potential paid add-ons</p>
-              </div>
-              <h3 className="text-2xl font-bold mt-2">Optional services when organisations need more</h3>
-              <ul className="mt-5 space-y-3 text-sm text-ink">
-                {addons.map((a) => (
-                  <li key={a} className="flex gap-2.5">
-                    <span className="size-5 rounded-full bg-gold-400 text-pine-950 flex items-center justify-center shrink-0 mt-0.5">
-                      <Check size={13} />
-                    </span>
-                    <span className="leading-relaxed">{a}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </Reveal>
-          <Reveal dir="right">
-            <div className="rounded-xl bg-pine-900 text-white p-6 sm:p-8 h-full">
-              <div className="flex items-center gap-2.5 text-mint">
-                <HeartHandshake size={20} />
-                <p className="text-[11px] font-semibold tracking-widest uppercase">Ecosystem & sponsorship</p>
-              </div>
-              <h3 className="text-2xl font-bold mt-2 text-ivory-50">Institutional partnerships & sponsored access</h3>
-              <ul className="mt-5 space-y-3 text-sm text-white/85">
-                {partnerships.map((p) => (
-                  <li key={p} className="flex gap-2.5">
-                    <span className="size-5 rounded-full bg-white/15 text-gold-400 flex items-center justify-center shrink-0 mt-0.5">
-                      <Building2 size={13} />
-                    </span>
-                    <span className="leading-relaxed">{p}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </Reveal>
-        </div>
-      </section>
-
-      <section className="px-4 sm:px-10 lg:px-12 pb-16">
-        <SectionHead
-          eyebrow="Phased roadmap"
-          title="From Ramadan pilot to year-round community meals"
-          desc="Each stage unlocks only after the previous one is validated with real organisations."
-        />
+      <section className="px-4 sm:px-10 lg:px-12 pb-12 sm:pb-16">
         <Reveal>
-          <ol className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
-            {phases.map((p) => (
-              <li key={p.n} className="rounded-xl bg-ivory-100 p-6 hover:bg-gold-50 hover:-translate-y-1 hover:shadow-card transition-all">
-                <span className="inline-flex size-9 items-center justify-center rounded-full bg-pine-900 text-gold-400 text-sm font-bold">{p.n}</span>
-                <h3 className="text-lg font-bold mt-4">{p.t}</h3>
-                <p className="text-muted text-sm mt-1.5 leading-relaxed">{p.d}</p>
-              </li>
-            ))}
-          </ol>
+          <div className="rounded-xl bg-ivory-100 border border-sand-200 p-5 sm:p-8 max-w-4xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <span className="size-10 rounded-full bg-pine-900 text-gold-400 flex items-center justify-center shrink-0 mt-0.5">
+                <Building2 size={18} />
+              </span>
+              <div>
+                <h3 className="font-bold text-base sm:text-lg text-ink">Running a city-wide or multi-branch Ramadan programme?</h3>
+                <p className="text-sm text-muted mt-1">Reach out and we will help set up your branches and committee roles smoothly.</p>
+              </div>
+            </div>
+            <Button variant="secondary" to="/contact" className="shrink-0">Get setup help</Button>
+          </div>
         </Reveal>
       </section>
 
-      <section className="px-4 sm:px-10 lg:px-12 pb-16 max-w-3xl mx-auto">
-        <SectionHead title="Questions about plans & sustainability" left />
+      <section className="px-4 sm:px-10 lg:px-12 pb-12 sm:pb-16 max-w-3xl mx-auto">
+        <SectionHead title="Common questions" left />
         <div className="mt-6">
           <Faq items={plansFaqs} />
         </div>

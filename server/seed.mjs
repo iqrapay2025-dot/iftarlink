@@ -55,6 +55,9 @@ export function createSeedData() {
         e15: { target: 450000, tracking: 'pledged_and_received', note: '' },
         e21: { target: 750000, tracking: 'pledged_and_received', note: 'First odd night hot meals and courtyard setup' },
       },
+      programmeFunding: {
+        p1448: { target: 5000000, tracking: 'pledged_and_received', note: 'Full 30-night community iftar budget' },
+      },
     },
   }
 

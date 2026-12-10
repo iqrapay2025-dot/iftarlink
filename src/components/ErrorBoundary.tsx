@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 
 interface Props {
   children: ReactNode
+  resetKey?: string
 }
 
 interface State {
@@ -20,6 +21,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): State {
     return { hasError: true, message: error?.message || 'Unexpected application error' }
+  }
+
+  componentDidUpdate(prevProps: Props) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, message: '' })
+    }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -42,6 +49,11 @@ export class ErrorBoundary extends Component<Props, State> {
           <p className="text-sm text-muted">
             We hit an unexpected issue while loading this page. Your saved records are safe.
           </p>
+          {import.meta.env.DEV && this.state.message && (
+            <p className="text-xs font-mono text-clay-600 bg-clay-50 rounded-md px-3 py-2 break-words">
+              {this.state.message}
+            </p>
+          )}
           <div className="flex flex-wrap justify-center gap-2.5 pt-1">
             <button
               type="button"

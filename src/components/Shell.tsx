@@ -78,7 +78,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
           {org.logoUrl ? (
             <img src={org.logoUrl} alt={org.name || 'Organisation logo'} className="size-8 rounded-md object-cover bg-white shrink-0" />
           ) : (
-            <span className="size-8 rounded-md bg-gold-400 text-pine-950 font-extrabold flex items-center justify-center shrink-0">{org.name.trim()[0] || currentUser?.name?.trim()[0] || 'I'}</span>
+            <span className="size-8 rounded-md bg-gold-400 text-pine-950 font-extrabold flex items-center justify-center shrink-0">{(org.name || '').trim()[0] || currentUser?.name?.trim()[0] || 'I'}</span>
           )}
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold text-white truncate">{org.name || 'Your organisation'}</span>
@@ -164,7 +164,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
             {userMenu}
           </div>
         </div>
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-12 max-w-7xl w-full mx-auto"><div key={path} className="anim-page">{children}</div></main>
+        <main className="flex-1 min-w-0 overflow-x-clip px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-12 max-w-7xl w-full mx-auto">{children}</main>
       </div>
 
       {/* mobile bottom nav */}

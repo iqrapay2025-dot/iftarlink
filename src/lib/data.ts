@@ -17,6 +17,9 @@ export const ORG = {
     e15: { target: 450000, tracking: 'pledged_and_received', note: '' },
     e21: { target: 750000, tracking: 'pledged_and_received', note: 'First odd night hot meals and courtyard setup' },
   } as Record<string, EventFunding>,
+  programmeFunding: {
+    p1448: { target: 5000000, tracking: 'pledged_and_received', note: 'Full 30-night community iftar budget' },
+  } as Record<string, EventFunding>,
   verificationProof: { ...EMPTY_VERIFICATION_PROOF } as VerificationProof,
   notifPrefs: { pledge: true, volunteer: true, late: true, change: true, digest: false },
   plan: { tier: 'free' as 'free' | 'pro' | 'enterprise', status: 'active' as 'active' | 'trial' | 'sponsored', sponsoredBy: null as string | null },

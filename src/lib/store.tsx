@@ -59,6 +59,7 @@ const initial = (): State => ({
     flyerUrl: '',
     eventFlyers: {},
     eventFunding: {},
+    programmeFunding: {},
     verificationProof: { ...EMPTY_VERIFICATION_PROOF },
     notifPrefs: { pledge: true, volunteer: true, late: true, change: true, digest: false },
     plan: { tier: 'free', status: 'active', sponsoredBy: null },
@@ -90,6 +91,9 @@ export interface EventFundingSummary {
   pledged: number
   stillNeeded: number
   count: number
+}
+export interface ProgrammeFundingSummary extends EventFundingSummary {
+  source: 'programme' | 'events_sum' | 'none'
 }
 
 function build(
@@ -156,9 +160,25 @@ function build(
     const effective = tracking === 'received_only' ? received : pledged
     return { target, tracking, note, received, expected, pledged, stillNeeded: Math.max(target - effective, 0), count: active.length }
   }
+  const programmeFundingSummary = (programmeId: string): ProgrammeFundingSummary => {
+    const progEvents = s.events.filter((e) => e.programmeId === programmeId)
+    const progEventIds = new Set(progEvents.map((e) => e.id))
+    const directCfg = s.org.programmeFunding?.[programmeId]
+    const sumEventTargets = progEvents.reduce((acc, e) => acc + Math.max(0, Number(e.fundingTarget ?? s.org.eventFunding?.[e.id]?.target ?? 0) || 0), 0)
+    const target = directCfg && Number(directCfg.target) > 0 ? Number(directCfg.target) : sumEventTargets
+    const source: ProgrammeFundingSummary['source'] = directCfg && Number(directCfg.target) > 0 ? 'programme' : sumEventTargets > 0 ? 'events_sum' : 'none'
+    const tracking: D.FundingTrackingMode = directCfg?.tracking === 'received_only' ? 'received_only' : 'pledged_and_received'
+    const note = String(directCfg?.note ?? '')
+    const active = s.financials.filter((f) => f.status !== 'adjusted' && (f.eventId === 'all' || !f.eventId || progEventIds.has(f.eventId)))
+    const received = active.filter((f) => f.status === 'received').reduce((a, f) => a + Number(f.amount || 0), 0)
+    const expected = active.filter((f) => f.status === 'expected').reduce((a, f) => a + Number(f.amount || 0), 0)
+    const pledged = received + expected
+    const effective = tracking === 'received_only' ? received : pledged
+    return { target, tracking, note, received, expected, pledged, stillNeeded: Math.max(target - effective, 0), count: active.length, source }
+  }
 
   return {
-    ...s, orgId, isDemo, authReady, currentUser, setCurrentUser, refreshWorkspace, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers, eventFundingSummary,
+    ...s, orgId, isDemo, authReady, currentUser, setCurrentUser, refreshWorkspace, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers, eventFundingSummary, programmeFundingSummary,
     eventName: (id: string) => s.events.find((e) => e.id === id)?.name ?? 'Whole programme',
     // ----- contributions
     addPledge: (p: { reqId: string; who: string; phone: string; qty: number; source: 'public' | 'organiser'; delivery?: string; anonymous?: boolean; autoConfirm?: boolean; received?: number }) => {
@@ -452,13 +472,44 @@ function build(
       withSbOrg((oid) => sbSaveRoles(oid, nextRoles))
       void syncApi(`/api/roles/${encodeURIComponent(roleId)}/permissions`, 'PATCH', { module: mod, level: v })
     },
-    addRole: (name: string, desc: string) => {
+    addRole: (name: string, desc: string, defaultPerms?: D.Role['perms']) => {
       const id = 'role' + Math.random().toString(36).slice(2, 6)
-      const nextRole: D.Role = { id, name, desc, perms: Object.fromEntries(D.MODULES.map((m) => [m, 'none'])) as D.Role['perms'] }
+      const perms = defaultPerms
+        ? { ...(Object.fromEntries(D.MODULES.map((m) => [m, 'none'])) as D.Role['perms']), ...defaultPerms }
+        : (Object.fromEntries(D.MODULES.map((m) => [m, 'none'])) as D.Role['perms'])
+      const nextRole: D.Role = { id, name, desc, perms }
       const nextRoles = [...s.roles, nextRole]
       upd((st) => ({ ...st, roles: [...st.roles, nextRole] }), `Custom role created: ${name}`, 'team')
       withSbOrg((oid) => sbSaveRoles(oid, nextRoles))
       void syncApi('/api/roles', 'POST', { id, name, desc })
+      return id
+    },
+    setProgrammeFunding: (programmeId: string, cfg: D.EventFunding | null) => {
+      const nextProgrammeFunding = { ...(s.org.programmeFunding || {}) }
+      if (cfg && Number(cfg.target) > 0) {
+        nextProgrammeFunding[programmeId] = { target: Number(cfg.target), tracking: cfg.tracking, note: cfg.note || '' }
+      } else {
+        delete nextProgrammeFunding[programmeId]
+      }
+      upd((st) => ({ ...st, org: { ...st.org, programmeFunding: nextProgrammeFunding } }), 'Updated programme monetary goal', 'money')
+      withSbOrg((oid) => sbUpdateOrg(oid, { programmeFunding: nextProgrammeFunding }))
+      void syncApi('/api/org', 'PATCH', { programmeFunding: nextProgrammeFunding })
+    },
+    applyEventsFunding: (eventIds: string[], cfg: D.EventFunding) => {
+      if (!eventIds.length || !(Number(cfg.target) > 0)) return
+      const nextEventFunding = { ...(s.org.eventFunding || {}) }
+      for (const eid of eventIds) {
+        nextEventFunding[eid] = { target: Number(cfg.target), tracking: cfg.tracking, note: cfg.note || '' }
+      }
+      upd((st) => ({
+        ...st,
+        org: { ...st.org, eventFunding: nextEventFunding },
+        events: st.events.map((e) =>
+          eventIds.includes(e.id) ? { ...e, fundingTarget: Number(cfg.target), fundingTracking: cfg.tracking, fundingNote: cfg.note || '' } : e,
+        ),
+      }), `Set monetary goal across ${eventIds.length} upcoming events`, 'money')
+      withSbOrg((oid) => sbUpdateOrg(oid, { eventFunding: nextEventFunding }))
+      void syncApi('/api/org', 'PATCH', { eventFunding: nextEventFunding })
     },
     updateOrg: (patch: Partial<typeof D.ORG>) => {
       const created = ensureSbOrg(patch)
@@ -473,7 +524,8 @@ function build(
 const st_name = (s: State, vid: string) => s.volunteers.find((v) => v.id === vid)?.name ?? 'Volunteer'
 
 export type Store = ReturnType<typeof build>
-const Ctx = createContext<Store | null>(null)
+const gStore = globalThis as { __IFTARLINK_STORE_CTX__?: ReturnType<typeof createContext<Store | null>> }
+const Ctx = (gStore.__IFTARLINK_STORE_CTX__ ??= createContext<Store | null>(null))
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [s, setS] = useState<State>(initial)
   const [isDemo, setIsDemo] = useState<boolean>(false)
@@ -533,10 +585,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let oid = sbOrgIdRef.current
     if (!oid) {
       const ctx = await getAuthenticatedOrgContext().catch(() => null)
-      if (ctx?.orgId) {
-        oid = ctx.orgId
-        sbOrgIdRef.current = oid
-        setOrgId(oid)
+      if (ctx) {
+        sbUserRef.current = true
+        setCurrentUser({ name: ctx.name, email: ctx.email })
+        if (ctx.orgId) {
+          oid = ctx.orgId
+          sbOrgIdRef.current = oid
+          setOrgId(oid)
+        }
       }
     }
     if (!oid) return
@@ -587,7 +643,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCurrentUser(null)
         setS(initial())
       }
-      void hydrate()
+      window.setTimeout(() => {
+        if (active) void hydrate()
+      }, 0)
     })
     return () => {
       active = false
@@ -606,4 +664,5 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
+export const useOptionalStore = () => useContext(Ctx)
 export const useStore = () => useContext(Ctx)!

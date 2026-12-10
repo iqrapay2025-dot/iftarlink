@@ -115,6 +115,7 @@ export function TermsPage() {
         eyebrow="Legal & trust"
         title="Terms and Conditions"
         desc="Plain-language terms explaining why you sign up, what your organisation manages directly, and how IftarLink protects charitable trust."
+        image={{ src: '/images/trust-amanah.jpg', alt: 'Trustworthy mosque coordination and donor protection' }}
       >
         <Button variant="gold" size="lg" to="/signup">
           Create your account
@@ -124,7 +125,7 @@ export function TermsPage() {
         </Button>
       </PageHero>
 
-      <section className="px-4 sm:px-10 lg:px-12 py-12 sm:py-16">
+      <section className="px-4 sm:px-10 lg:px-12 py-10 sm:py-16">
         <Reveal>
           <Alert tone="info" title="Before you create an account — key points">
             Signing up creates a private workspace for your mosque or organisation to schedule iftar nights, share
@@ -137,7 +138,7 @@ export function TermsPage() {
             const Icon = h.icon
             return (
               <Reveal key={h.title} delay={i * 70}>
-                <div className="rounded-xl bg-ivory-100 p-5 h-full">
+                <div className="rounded-xl bg-ivory-100 p-4 sm:p-5 h-full">
                   <span className="size-9 rounded-full bg-gold-400 text-pine-950 inline-flex items-center justify-center">
                     <Icon size={17} />
                   </span>
@@ -151,8 +152,8 @@ export function TermsPage() {
 
         <div className="mt-12 max-w-4xl space-y-5">
           {sections.map((s) => (
-            <Reveal key={s.n}>
-              <article className="rounded-xl border border-sand-200 p-5 sm:p-6">
+            <Reveal key={s.n} once>
+              <article className="rounded-xl border border-sand-200 p-4 sm:p-6">
                 <div className="flex items-start gap-3.5">
                   <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-pine-900 text-gold-400 text-xs font-bold mt-0.5">
                     {s.n}
@@ -171,7 +172,7 @@ export function TermsPage() {
           ))}
         </div>
 
-        <div className="mt-10 max-w-4xl rounded-xl bg-ivory-100 border border-sand-200 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="mt-8 sm:mt-10 max-w-4xl rounded-xl bg-ivory-100 border border-sand-200 p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-sm font-bold text-ink">Last updated: Ramadan 1447 / 2026 Pilot Edition</p>
             <p className="text-xs sm:text-sm text-muted mt-1">

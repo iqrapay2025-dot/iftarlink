@@ -133,6 +133,288 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, db: 'sqlite', emailConfigured: isEmailConfigured(), timestamp: new Date().toISOString() })
     }
 
+    if (pathname === '/api/public/discover' && method === 'GET') {
+      const todayInTz = (tz = 'Africa/Lagos') => {
+        try {
+          const s = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+        } catch {
+          // ignore
+        }
+        return new Date().toISOString().slice(0, 10)
+      }
+      const safeUrl = (raw) => {
+        const s = String(raw || '').trim()
+        if (!s) return ''
+        try {
+          const u = new URL(s)
+          return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : ''
+        } catch {
+          return ''
+        }
+      }
+
+      const sb = getSupabaseAdmin()
+      if (sb) {
+        const [{ data: orgs }, { data: events }, { data: reqs }, { data: contribs }] = await Promise.all([
+          sb.from('organisations').select('id, name, address, city, country, timezone, currency, verification_status, bank_details'),
+          sb.from('iftar_events').select('id, organisation_id, programme_id, name, day_number, event_date, serve_time, venue, expected_guests, status').in('status', ['published', 'completed']),
+          sb.from('food_requirements').select('id, event_id, item, required_qty, unit'),
+          sb.from('contributions').select('event_id, requirement_id, kind, pledged_qty, received_qty, amount_ngn, status'),
+        ])
+        if (orgs && events) {
+          const orgMap = new Map(orgs.map((o) => [o.id, o]))
+          const reqsByEvent = new Map()
+          for (const r of reqs || []) {
+            if (!reqsByEvent.has(r.event_id)) reqsByEvent.set(r.event_id, [])
+            reqsByEvent.get(r.event_id).push(r)
+          }
+          const itemContribsByReq = new Map()
+          const finByEventId = new Map()
+          for (const c of contribs || []) {
+            if (c.kind === 'item' && c.requirement_id) {
+              if (!itemContribsByReq.has(c.requirement_id)) itemContribsByReq.set(c.requirement_id, [])
+              itemContribsByReq.get(c.requirement_id).push(c)
+            } else if (c.kind === 'financial' && c.event_id) {
+              if (!finByEventId.has(c.event_id)) finByEventId.set(c.event_id, [])
+              finByEventId.get(c.event_id).push(c)
+            }
+          }
+          const allEvsByOrg = new Map()
+          for (const ev of events) {
+            if (!allEvsByOrg.has(ev.organisation_id)) allEvsByOrg.set(ev.organisation_id, [])
+            allEvsByOrg.get(ev.organisation_id).push(ev)
+          }
+
+          const appeals = []
+          const iftars = []
+          const citySet = new Set()
+
+          for (const ev of events) {
+            const org = orgMap.get(ev.organisation_id)
+            if (!org) continue
+            const bd = org.bank_details && typeof org.bank_details === 'object' ? org.bank_details : {}
+            const evFund = bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}
+            const progFund = bd.programmeFunding && typeof bd.programmeFunding === 'object' ? bd.programmeFunding : {}
+            const vp = bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}
+            const today = todayInTz(org.timezone || 'Africa/Lagos')
+            const isToday = ev.event_date === today
+            const city = String(org.city || '').trim()
+            if (city) citySet.add(city)
+
+            const evReqs = reqsByEvent.get(ev.id) || []
+            const itemSums = evReqs.map((r) => {
+              const cs = itemContribsByReq.get(r.id) || []
+              const pRaw = cs.filter((c) => !['withdrawn', 'cancelled'].includes(c.status)).reduce((a, c) => a + Number(c.pledged_qty || 0), 0)
+              const recv = cs.reduce((a, c) => a + Number(c.received_qty || 0), 0)
+              const p = Math.max(pRaw, recv)
+              const reqQ = Number(r.required_qty || 0)
+              return { item: r.item, unit: r.unit, required: reqQ, pledged: p, received: recv, stillNeeded: Math.max(reqQ - p, 0) }
+            })
+            const topItems = itemSums.filter((x) => x.stillNeeded > 0).sort((a, b) => b.stillNeeded / Math.max(b.required, 1) - a.stillNeeded / Math.max(a.required, 1)).slice(0, 3)
+            const itemsCoveredPct = itemSums.length ? Math.round((itemSums.reduce((a, x) => a + Math.min(x.pledged / Math.max(x.required, 1), 1), 0) / itemSums.length) * 100) : 0
+            const itemsReceivedPct = itemSums.length ? Math.round((itemSums.reduce((a, x) => a + Math.min(x.received / Math.max(x.required, 1), 1), 0) / itemSums.length) * 100) : 0
+            const itemsPledgedOnlyPct = Math.max(itemsCoveredPct - itemsReceivedPct, 0)
+            const itemsNeededPct = Math.max(100 - itemsCoveredPct, 0)
+            const itemsCount = itemSums.length
+            const flyerUrl = String(bd.eventFlyers?.[ev.id] || bd.flyerUrl || '')
+
+            if (ev.status === 'published') {
+              iftars.push({
+                eventId: ev.id,
+                eventName: ev.name,
+                day: ev.day_number,
+                date: ev.event_date,
+                time: ev.serve_time,
+                venue: ev.venue,
+                address: org.address || '',
+                city,
+                country: org.country || 'Nigeria',
+                expected: ev.expected_guests,
+                orgName: org.name,
+                logoUrl: bd.logoUrl || '',
+                verification: org.verification_status || 'in_review',
+                mapsUrl: safeUrl(vp.mapsUrl),
+                isToday,
+                todayIso: today,
+                hasOpenNeeds: topItems.length > 0 || Number(evFund[ev.id]?.target || 0) > 0,
+              })
+            }
+
+            if (org.verification_status === 'verified') {
+              let cfg = evFund[ev.id]
+              let fRows = finByEventId.get(ev.id) || []
+              if ((!cfg || !(Number(cfg.target) > 0)) && progFund[ev.programme_id] && Number(progFund[ev.programme_id].target) > 0) {
+                cfg = progFund[ev.programme_id]
+                const pEvIds = new Set((allEvsByOrg.get(org.id) || []).filter((pe) => pe.programme_id === ev.programme_id).map((pe) => pe.id))
+                fRows = (contribs || []).filter((c) => c.kind === 'financial' && (!c.event_id || pEvIds.has(c.event_id)))
+              }
+              const funding = computeFundingSummary(cfg, fRows)
+              const moneyDone = funding.target > 0 ? funding.stillNeeded <= 0 : false
+              const itemsDone = itemSums.length > 0 ? topItems.length === 0 : false
+              const completed =
+                ev.status === 'completed' ||
+                (funding.target > 0 && moneyDone && (itemSums.length === 0 || itemsDone)) ||
+                (funding.target === 0 && itemSums.length > 0 && itemsDone)
+              appeals.push({
+                eventId: ev.id,
+                eventName: ev.name,
+                day: ev.day_number,
+                date: ev.event_date,
+                time: ev.serve_time,
+                venue: ev.venue,
+                orgName: org.name,
+                city,
+                country: org.country || 'Nigeria',
+                currency: org.currency || 'NGN',
+                logoUrl: bd.logoUrl || '',
+                flyerUrl,
+                verification: 'verified',
+                bank: { bank: bd.bank || '', name: bd.name || '', number: bd.number || '' },
+                funding,
+                topItems,
+                itemsCoveredPct,
+                itemsReceivedPct,
+                itemsPledgedOnlyPct,
+                itemsNeededPct,
+                itemsCount,
+                completed,
+                isToday,
+              })
+            }
+          }
+
+          appeals.sort((a, b) => (a.completed !== b.completed ? (a.completed ? 1 : -1) : a.isToday !== b.isToday ? (a.isToday ? -1 : 1) : String(a.date).localeCompare(String(b.date))))
+          iftars.sort((a, b) => {
+            if (a.isToday !== b.isToday) return a.isToday ? -1 : 1
+            const ap = a.date < a.todayIso
+            const bp = b.date < b.todayIso
+            if (ap !== bp) return ap ? 1 : -1
+            return String(a.date).localeCompare(String(b.date))
+          })
+          return sendJson(res, 200, { appeals, iftars, cities: Array.from(citySet).sort((a, b) => a.localeCompare(b)) })
+        }
+      }
+
+      // SQLite local branch
+      const orgRows = db.prepare('SELECT id, name, address, city, country, timezone, currency, verification, bank_json FROM organisations').all()
+      const orgMap = new Map(orgRows.map((o) => [o.id, o]))
+      const evRows = db
+        .prepare("SELECT id, org_id, programme_id, name, day, date, time, venue, expected, status FROM iftar_events WHERE status IN ('published', 'completed')")
+        .all()
+      const appeals = []
+      const iftars = []
+      const citySet = new Set()
+
+      for (const ev of evRows) {
+        const org = orgMap.get(ev.org_id)
+        if (!org) continue
+        let bd = {}
+        try {
+          bd = JSON.parse(org.bank_json || '{}')
+        } catch {
+          bd = {}
+        }
+        const evFund = bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}
+        const progFund = bd.programmeFunding && typeof bd.programmeFunding === 'object' ? bd.programmeFunding : {}
+        const vp = bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}
+        const today = todayInTz(org.timezone || 'Africa/Lagos')
+        const isToday = ev.date === today
+        const city = String(org.city || '').trim()
+        if (city) citySet.add(city)
+
+        const reqs = db.prepare('SELECT id, item, required, unit FROM food_requirements WHERE event_id = ?').all(ev.id)
+        const itemSums = reqs.map((r) => {
+          const agg = db
+            .prepare("SELECT COALESCE(SUM(CASE WHEN status NOT IN ('withdrawn', 'cancelled') THEN qty ELSE 0 END), 0) AS pledged, COALESCE(SUM(received), 0) AS received FROM contributions WHERE req_id = ?")
+            .get(r.id)
+          const recv = agg?.received || 0
+          const pledged = Math.max(agg?.pledged || 0, recv)
+          return { item: r.item, unit: r.unit, required: r.required, pledged, received: recv, stillNeeded: Math.max(r.required - pledged, 0) }
+        })
+        const topItems = itemSums.filter((x) => x.stillNeeded > 0).sort((a, b) => b.stillNeeded / Math.max(b.required, 1) - a.stillNeeded / Math.max(a.required, 1)).slice(0, 3)
+        const itemsCoveredPct = itemSums.length ? Math.round((itemSums.reduce((a, x) => a + Math.min(x.pledged / Math.max(x.required, 1), 1), 0) / itemSums.length) * 100) : 0
+        const itemsReceivedPct = itemSums.length ? Math.round((itemSums.reduce((a, x) => a + Math.min(x.received / Math.max(x.required, 1), 1), 0) / itemSums.length) * 100) : 0
+        const itemsPledgedOnlyPct = Math.max(itemsCoveredPct - itemsReceivedPct, 0)
+        const itemsNeededPct = Math.max(100 - itemsCoveredPct, 0)
+        const itemsCount = itemSums.length
+        const flyerUrl = String(bd.eventFlyers?.[ev.id] || bd.flyerUrl || '')
+
+        if (ev.status === 'published') {
+          iftars.push({
+            eventId: ev.id,
+            eventName: ev.name,
+            day: ev.day,
+            date: ev.date,
+            time: ev.time,
+            venue: ev.venue,
+            address: org.address || '',
+            city,
+            country: org.country || 'Nigeria',
+            expected: ev.expected,
+            orgName: org.name,
+            logoUrl: bd.logoUrl || '',
+            verification: org.verification || 'in_review',
+            mapsUrl: safeUrl(vp.mapsUrl),
+            isToday,
+            todayIso: today,
+            hasOpenNeeds: topItems.length > 0 || Number(evFund[ev.id]?.target || 0) > 0,
+          })
+        }
+
+        if (org.verification === 'verified') {
+          let cfg = evFund[ev.id]
+          let finRows = db.prepare('SELECT amount, status FROM financial_records WHERE org_id = ? AND event_id = ?').all(ev.org_id, ev.id)
+          if ((!cfg || !(Number(cfg.target) > 0)) && progFund[ev.programme_id] && Number(progFund[ev.programme_id].target) > 0) {
+            cfg = progFund[ev.programme_id]
+            finRows = db.prepare('SELECT amount, status FROM financial_records WHERE org_id = ?').all(ev.org_id)
+          }
+          const funding = computeFundingSummary(cfg, finRows)
+          const moneyDone = funding.target > 0 ? funding.stillNeeded <= 0 : false
+          const itemsDone = itemSums.length > 0 ? topItems.length === 0 : false
+          const completed =
+            ev.status === 'completed' ||
+            (funding.target > 0 && moneyDone && (itemSums.length === 0 || itemsDone)) ||
+            (funding.target === 0 && itemSums.length > 0 && itemsDone)
+          appeals.push({
+            eventId: ev.id,
+            eventName: ev.name,
+            day: ev.day,
+            date: ev.date,
+            time: ev.time,
+            venue: ev.venue,
+            orgName: org.name,
+            city,
+            country: org.country || 'Nigeria',
+            currency: org.currency || 'NGN',
+            logoUrl: bd.logoUrl || '',
+            flyerUrl,
+            verification: 'verified',
+            bank: { bank: bd.bank || '', name: bd.name || '', number: bd.number || '' },
+            funding,
+            topItems,
+            itemsCoveredPct,
+            itemsReceivedPct,
+            itemsPledgedOnlyPct,
+            itemsNeededPct,
+            itemsCount,
+            completed,
+            isToday,
+          })
+        }
+      }
+
+      appeals.sort((a, b) => (a.completed !== b.completed ? (a.completed ? 1 : -1) : a.isToday !== b.isToday ? (a.isToday ? -1 : 1) : String(a.date).localeCompare(String(b.date))))
+      iftars.sort((a, b) => {
+        if (a.isToday !== b.isToday) return a.isToday ? -1 : 1
+        const ap = a.date < a.todayIso
+        const bp = b.date < b.todayIso
+        if (ap !== bp) return ap ? 1 : -1
+        return String(a.date).localeCompare(String(b.date))
+      })
+      return sendJson(res, 200, { appeals, iftars, cities: Array.from(citySet).sort((a, b) => a.localeCompare(b)) })
+    }
+
     // ---------------- Authentication ----------------
     if (pathname === '/api/auth/me' && method === 'GET') {
       const session = getSession(req)
@@ -1134,6 +1416,13 @@ const server = http.createServer(async (req, res) => {
           if (!v || !(Number(v.target) > 0)) delete mergedFunding[k]
         }
         nextBank.eventFunding = mergedFunding
+      }
+      if (body.programmeFunding && typeof body.programmeFunding === 'object') {
+        const mergedProg = { ...(nextBank.programmeFunding || {}), ...body.programmeFunding }
+        for (const [k, v] of Object.entries(mergedProg)) {
+          if (!v || !(Number(v.target) > 0)) delete mergedProg[k]
+        }
+        nextBank.programmeFunding = mergedProg
       }
       if (body.verificationProof && typeof body.verificationProof === 'object') {
         nextBank.verificationProof = body.verificationProof

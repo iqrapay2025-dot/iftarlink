@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, ArrowRight, CalendarDays, CalendarRange, CheckCircle2, Circle, Clock, HandCoins, ShieldCheck, Truck, Users } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, Coverage, CoverageLegend, EmptyState, Modal, PageHeader, Skeleton, Stat, StatusBadge, cn, fmt, formatMoney, useLoading } from '../components/ui'
+import { AlertTriangle, ArrowRight, Banknote, CalendarDays, CalendarRange, CheckCircle2, Circle, Clock, HandCoins, Plus, ShieldCheck, Truck, Users } from 'lucide-react'
+import { Alert, Badge, Button, Card, CardHeader, Coverage, CoverageLegend, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Stat, StatusBadge, cn, fmt, formatMoney, useLoading, useToast } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore, type Store } from '../lib/store'
-import { addDays, fmtDate, todayIso } from '../lib/data'
+import { addDays, fmtDate, todayIso, type FundingTrackingMode } from '../lib/data'
 
 export function aggregateItems(st: Store, eventIds: string[]) {
   const map = new Map<string, { item: string; unit: string; required: number; pledged: number; received: number; still: number; surplus: number }>()
@@ -20,6 +20,7 @@ export const isLate = (due: string, currentDay = todayIso()) => Boolean(due) && 
 
 export function Overview() {
   const st = useStore()
+  const toast = useToast()
   const loading = useLoading(400)
   const prog = st.programmes.find((p) => p.status === 'active') ?? st.programmes[0]
   const currentDay = todayIso(st.org.timezone)
@@ -58,6 +59,26 @@ export function Overview() {
   const needsVerification = st.org.verification !== 'verified'
 
   const [verifyModal, setVerifyModal] = useState(false)
+  const [goalAlertDismissed, setGoalAlertDismissed] = useState(() =>
+    typeof sessionStorage !== 'undefined' && sessionStorage.getItem('iftarlink_goal_alert_dismissed') === '1',
+  )
+  const [goalModal, setGoalModal] = useState({
+    open: false,
+    scope: 'programme' as 'programme' | 'per_night',
+    amount: '',
+    tracking: 'pledged_and_received' as FundingTrackingMode,
+    note: '',
+    err: '',
+  })
+  const [quickLog, setQuickLog] = useState({
+    open: false,
+    amount: '',
+    method: 'bank' as 'bank' | 'cash',
+    eventId: 'all',
+    who: '',
+    note: '',
+    err: '',
+  })
   useEffect(() => {
     if (loading || !needsVerification || typeof sessionStorage === 'undefined') return
     if (sessionStorage.getItem('iftarlink_verify_modal_seen') === '1') return
@@ -117,6 +138,175 @@ export function Overview() {
       </Alert>
     </div>
   ) : null
+
+  const progFund = prog ? st.programmeFundingSummary(prog.id) : null
+  const missingFundingGoal = Boolean(prog && progFund && progFund.target === 0 && !goalAlertDismissed)
+
+  const dismissGoalAlert = () => {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('iftarlink_goal_alert_dismissed', '1')
+    setGoalAlertDismissed(true)
+  }
+
+  const openGoalModal = () => {
+    setGoalModal({
+      open: true,
+      scope: progFund?.source === 'events_sum' && upcoming.length > 0 ? 'per_night' : 'programme',
+      amount: progFund && progFund.target > 0 ? String(progFund.target) : '',
+      tracking: progFund?.tracking || 'pledged_and_received',
+      note: progFund?.note || '',
+      err: '',
+    })
+  }
+
+  const saveGoalModal = () => {
+    if (!prog) return
+    const amt = Number(goalModal.amount)
+    if (!(amt > 0)) {
+      setGoalModal((g) => ({ ...g, err: 'Enter the amount needed greater than zero' }))
+      return
+    }
+    if (goalModal.scope === 'programme' || upcoming.length === 0) {
+      st.setProgrammeFunding(prog.id, { target: amt, tracking: goalModal.tracking, note: goalModal.note.trim() })
+      toast('Programme funding goal saved')
+    } else {
+      st.applyEventsFunding(upcoming.map((e) => e.id), { target: amt, tracking: goalModal.tracking, note: goalModal.note.trim() })
+      toast(`Applied ${formatMoney(amt, st.org.currency, st.org.locale)} goal to ${upcoming.length} upcoming events`)
+    }
+    dismissGoalAlert()
+    setGoalModal((g) => ({ ...g, open: false, err: '' }))
+  }
+
+  const openQuickLog = () => {
+    setQuickLog({
+      open: true,
+      amount: '',
+      method: 'bank',
+      eventId: upcoming[0]?.id || 'all',
+      who: '',
+      note: '',
+      err: '',
+    })
+  }
+
+  const submitQuickLog = () => {
+    const amt = Number(quickLog.amount)
+    if (!(amt > 0)) {
+      setQuickLog((q) => ({ ...q, err: 'Enter an amount received greater than zero' }))
+      return
+    }
+    st.addFinancial({
+      date: currentDay,
+      amount: amt,
+      method: quickLog.method,
+      status: 'received',
+      eventId: quickLog.eventId,
+      who: quickLog.who.trim() || 'Anonymous contributor',
+      ref: '',
+      note: quickLog.note.trim() || 'Logged as received from Overview',
+      source: 'organiser',
+    })
+    toast(`Recorded ${formatMoney(amt, st.org.currency, st.org.locale)} as received — progress bar updated`)
+    setQuickLog((q) => ({ ...q, open: false, err: '' }))
+  }
+
+  const fundingGoalModalEl = (
+    <Modal
+      open={goalModal.open}
+      onClose={() => setGoalModal((g) => ({ ...g, open: false }))}
+      title="Set amount needed for iftar"
+      desc="Set a target amount so donors and your team see a live progress bar."
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => setGoalModal((g) => ({ ...g, open: false }))}>Cancel</Button>
+          <Button onClick={saveGoalModal}>Save amount needed</Button>
+        </>
+      }
+    >
+      {upcoming.length > 0 && (
+        <Field label="Apply target to">
+          <Select value={goalModal.scope} onChange={(e) => setGoalModal((g) => ({ ...g, scope: e.target.value as 'programme' | 'per_night' }))}>
+            <option value="programme">Whole programme ({prog?.name || 'Ramadan'})</option>
+            <option value="per_night">Each upcoming iftar event ({upcoming.length} nights)</option>
+          </Select>
+        </Field>
+      )}
+      <Field label={`Amount needed (${st.org.currency || 'NGN'})`} required error={goalModal.err}>
+        <Input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          value={goalModal.amount}
+          invalid={!!goalModal.err}
+          placeholder="e.g. 500000"
+          onChange={(e) => setGoalModal((g) => ({ ...g, amount: e.target.value, err: '' }))}
+        />
+      </Field>
+      <Field label="How should the progress bar track?">
+        <Select value={goalModal.tracking} onChange={(e) => setGoalModal((g) => ({ ...g, tracking: e.target.value as FundingTrackingMode }))}>
+          <option value="pledged_and_received">Show donor pledges + confirmed received (Recommended)</option>
+          <option value="received_only">Count confirmed received only on public bar</option>
+        </Select>
+      </Field>
+      <Field label="What it covers" hideOptional>
+        <Input
+          value={goalModal.note}
+          placeholder="e.g. Daily meals, bottled water, gas & dates"
+          onChange={(e) => setGoalModal((g) => ({ ...g, note: e.target.value }))}
+        />
+      </Field>
+    </Modal>
+  )
+
+  const quickLogModalEl = (
+    <Modal
+      open={quickLog.open}
+      onClose={() => setQuickLog((q) => ({ ...q, open: false }))}
+      title="Log amount received"
+      desc="Enter money realised in your account or cash box to move your progress bar forward immediately."
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => setQuickLog((q) => ({ ...q, open: false }))}>Cancel</Button>
+          <Button onClick={submitQuickLog}>Add to received</Button>
+        </>
+      }
+    >
+      <Field label={`Amount realised (${st.org.currency || 'NGN'})`} required error={quickLog.err}>
+        <Input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          value={quickLog.amount}
+          invalid={!!quickLog.err}
+          placeholder="e.g. 2000"
+          onChange={(e) => setQuickLog((q) => ({ ...q, amount: e.target.value, err: '' }))}
+        />
+      </Field>
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Method">
+          <Select value={quickLog.method} onChange={(e) => setQuickLog((q) => ({ ...q, method: e.target.value as 'bank' | 'cash' }))}>
+            <option value="bank">Bank transfer</option>
+            <option value="cash">Cash</option>
+          </Select>
+        </Field>
+        <Field label="Event">
+          <Select value={quickLog.eventId} onChange={(e) => setQuickLog((q) => ({ ...q, eventId: e.target.value }))}>
+            <option value="all">Whole programme</option>
+            {upcoming.map((ev) => (
+              <option key={ev.id} value={ev.id}>{ev.name}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Contributor name" hideOptional>
+          <Input value={quickLog.who} placeholder="Leave blank for anonymous" onChange={(e) => setQuickLog((q) => ({ ...q, who: e.target.value }))} />
+        </Field>
+        <Field label="Note" hideOptional>
+          <Input value={quickLog.note} placeholder="e.g. Today’s collection" onChange={(e) => setQuickLog((q) => ({ ...q, note: e.target.value }))} />
+        </Field>
+      </div>
+    </Modal>
+  )
 
   const verifyChecklistModal = (
     <Modal
@@ -191,6 +381,22 @@ export function Overview() {
       <PageHeader title={greeting} desc={`Here is where ${prog.name} stands today, ${fmtDate(currentDay, { weekday: 'long', day: 'numeric', month: 'long' })}.`}
         actions={<><Button variant="secondary" to="/app/contributions">Record contribution</Button><Button to="/app/events/new">New iftar event</Button></>} />
       {verifyBanner}
+      {missingFundingGoal && (
+        <div className="mb-6">
+          <Alert
+            tone="info"
+            title="New: Set the amount needed for your iftar"
+            action={
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={dismissGoalAlert}>Remind me later</Button>
+                <Button size="sm" onClick={openGoalModal}>Set amount needed</Button>
+              </div>
+            }
+          >
+            You haven’t set a monetary target for <b>{prog.name}</b> yet. Add the amount you need so donors and your team see a live progress bar as funds arrive.
+          </Alert>
+        </div>
+      )}
 
       {/* Active programme */}
       <Card className="mb-6 p-0! overflow-hidden">
@@ -213,6 +419,50 @@ export function Overview() {
           </div>
         </div>
       </Card>
+
+      {progFund && (progFund.target > 0 || received > 0 || expected > 0) && (
+        <Card className="mb-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex-1 min-w-0 space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <h3 className="text-[17px] font-semibold text-ink">Monetary funding progress</h3>
+                  <p className="text-xs text-muted mt-0.5">
+                    {progFund.target > 0
+                      ? progFund.note || (progFund.source === 'events_sum' ? 'Combined target across events in this programme.' : 'Whole Ramadan programme monetary target.')
+                      : 'Set a target amount to track progress towards your goal.'}
+                  </p>
+                </div>
+                {progFund.target > 0 && (
+                  <p className="text-sm font-semibold tabular-nums">
+                    <span className="font-display text-xl text-pine-900">{formatMoney(progFund.tracking === 'received_only' ? progFund.received : progFund.pledged, st.org.currency, st.org.locale)}</span>
+                    <span className="text-muted font-normal"> of {formatMoney(progFund.target, st.org.currency, st.org.locale)}</span>
+                  </p>
+                )}
+              </div>
+              {progFund.target > 0 && (
+                <Coverage
+                  required={progFund.target}
+                  pledged={progFund.tracking === 'received_only' ? progFund.received : progFund.pledged}
+                  received={progFund.received}
+                  height={10}
+                />
+              )}
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
+                <span>Realised (confirmed): <b className="text-pine-800">{formatMoney(progFund.received, st.org.currency, st.org.locale)}</b></span>
+                <span>Awaiting confirmation: <b className="text-ink">{formatMoney(progFund.expected, st.org.currency, st.org.locale)}</b></span>
+                {progFund.target > 0 && (
+                  <span>{progFund.stillNeeded > 0 ? `${formatMoney(progFund.stillNeeded, st.org.currency, st.org.locale)} still needed` : 'Goal reached'}</span>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button size="sm" onClick={openQuickLog}><Plus size={15} />Log amount received</Button>
+              <Button size="sm" variant="secondary" onClick={openGoalModal}><Banknote size={15} />{progFund.target > 0 ? 'Edit target' : 'Set target'}</Button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <Stat label="Upcoming food coverage (pledged)" value={Math.round(cov * 100) + '%'} sub={`${Math.round(rec * 100)}% actually received so far`} />
@@ -338,6 +588,8 @@ export function Overview() {
       </div>
       <p className="text-xs text-faint mt-8 flex items-center gap-1.5"><CalendarDays size={13} />{`${totalReq} item types tracked across ${upcoming.length} upcoming ${upcoming.length === 1 ? 'event' : 'events'}.`}</p>
       {verifyChecklistModal}
+      {fundingGoalModalEl}
+      {quickLogModalEl}
     </div>
   )
 }

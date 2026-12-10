@@ -16,19 +16,69 @@ export function useExit(open: boolean, ms = 200) {
   return { mounted: open || mounted, closing: !open }
 }
 
-/* scroll-triggered reveal: slides content in once when it enters the viewport */
-export function Reveal({ children, dir = 'up', delay = 0, className }: { children: ReactNode; dir?: 'up' | 'left' | 'right' | 'none'; delay?: number; className?: string }) {
+/* scroll-triggered reveal: static outer sensor + inner animated wrapper for smooth slide-in & drop-off */
+export function Reveal({ children, dir = 'up', delay = 0, once = false, className }: { children: ReactNode; dir?: 'up' | 'left' | 'right' | 'none'; delay?: number; once?: boolean; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [on, setOn] = useState(false)
+  const [on, setOn] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false,
+  )
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setOn(true)
+      return
+    }
     const el = ref.current
     if (!el) return
-    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setOn(true); io.disconnect() } }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' })
+    let fallback: number | undefined
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) {
+          setOn(true)
+          if (fallback !== undefined) {
+            window.clearTimeout(fallback)
+            fallback = undefined
+          }
+          if (once) io.disconnect()
+        } else if (!once && e.boundingClientRect.top > 0) {
+          setOn(false)
+        }
+      },
+      { threshold: 0.01, rootMargin: '0px 0px -48px 0px' },
+    )
     io.observe(el)
-    return () => io.disconnect()
-  }, [])
-  const hidden = dir === 'up' ? 'opacity-0 translate-y-8' : dir === 'left' ? 'opacity-0 -translate-x-12' : dir === 'right' ? 'opacity-0 translate-x-12' : 'opacity-0'
-  return <div ref={ref} style={{ transitionDelay: delay + 'ms' }} className={cn('transition-all duration-700 ease-out', !on && hidden, className)}>{children}</div>
+    if (once) {
+      fallback = window.setTimeout(() => { setOn(true); io.disconnect() }, 900)
+    }
+    return () => {
+      io.disconnect()
+      if (fallback !== undefined) window.clearTimeout(fallback)
+    }
+  }, [once])
+  const hidden =
+    dir === 'left'
+      ? 'opacity-0 -translate-x-8 sm:-translate-x-14 scale-[0.985]'
+      : dir === 'right'
+        ? 'opacity-0 translate-x-8 sm:translate-x-14 scale-[0.985]'
+        : dir === 'up'
+          ? 'opacity-0 translate-y-9 sm:translate-y-11 scale-[0.985]'
+          : 'opacity-0'
+  return (
+    <div ref={ref} className={className}>
+      <div
+        style={{ transitionDelay: on ? Math.min(delay, 240) + 'ms' : '0ms' }}
+        className={cn(
+          'h-full transition-[transform,opacity] will-change-transform',
+          on
+            ? 'duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] opacity-100 translate-x-0 translate-y-0 scale-100'
+            : cn('duration-400 ease-in', hidden),
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  )
 }
 
 export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -136,7 +186,7 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean
 }
 const btnBase =
-  'inline-flex items-center justify-center gap-2 font-semibold rounded-full active:scale-[.97] disabled:opacity-50 disabled:pointer-events-none sm:whitespace-nowrap text-center'
+  'inline-flex items-center justify-center gap-1.5 sm:gap-2 font-semibold rounded-full leading-snug active:scale-[.97] disabled:opacity-50 disabled:pointer-events-none max-w-full sm:whitespace-nowrap text-center [&>svg]:shrink-0'
 const variants = {
   primary: 'bg-pine-900 text-white hover:bg-pine-700 hover:shadow-pop hover:-translate-y-px',
   secondary: 'bg-white text-ink border border-sand-300 hover:bg-ivory-50',
@@ -144,7 +194,11 @@ const variants = {
   danger: 'bg-clay-600 text-white hover:bg-[#962f20]',
   gold: 'bg-gold-400 text-pine-950 hover:bg-[#c2eb43] hover:shadow-pop hover:-translate-y-px',
 }
-const sizes = { sm: 'min-h-9 py-1.5 px-3.5 text-[13px]', md: 'min-h-10 py-2 px-4 text-sm', lg: 'min-h-12 py-2.5 px-5 sm:px-6 text-sm sm:text-base' }
+const sizes = {
+  sm: 'min-h-8 sm:min-h-9 py-1.5 px-3 sm:px-3.5 text-xs sm:text-[13px]',
+  md: 'min-h-9 sm:min-h-10 py-1.5 sm:py-2 px-3.5 sm:px-4 text-[13px] sm:text-sm',
+  lg: 'min-h-10 sm:min-h-12 py-2 sm:py-2.5 px-3.5 sm:px-6 text-[13px] sm:text-[15px]',
+}
 export function Button({ variant = 'primary', size = 'md', to, loading, className, children, ...p }: BtnProps) {
   const cls = cn(btnBase, variants[variant], sizes[size], className)
   if (to) {
@@ -173,15 +227,15 @@ const tones = {
 export type Tone = keyof typeof tones
 export function Badge({ tone = 'neutral', children, dot, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
   return (
-    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold max-w-full sm:whitespace-nowrap', tones[tone], className)}>
+    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 sm:px-2.5 py-0.5 text-[11px] sm:text-xs font-semibold leading-snug max-w-full whitespace-nowrap shrink-0', tones[tone], className)}>
       {dot && <span className="size-1.5 rounded-full bg-current shrink-0" />}
       {children}
     </span>
   )
 }
 const statusMap: Record<string, [Tone, string]> = {
-  submitted: ['gold', 'Pledged · awaiting confirmation'],
-  confirmed: ['blue', 'Pledged · confirmed'],
+  submitted: ['gold', 'Awaiting confirmation'],
+  confirmed: ['blue', 'Confirmed'],
   changed: ['gold', 'Commitment changed'],
   withdrawn: ['neutral', 'Withdrawn'],
   cancelled: ['neutral', 'Cancelled'],
@@ -189,7 +243,7 @@ const statusMap: Record<string, [Tone, string]> = {
   partial: ['gold', 'Partially received'],
   received: ['solid', 'Received'],
   missed: ['red', 'Missed'],
-  adjusted: ['neutral', 'Reversed / adjusted'],
+  adjusted: ['neutral', 'Adjusted'],
   waitlisted: ['gold', 'Waitlisted'],
   declined: ['neutral', 'Declined'],
   attended: ['solid', 'Attended'],
@@ -206,7 +260,7 @@ const statusMap: Record<string, [Tone, string]> = {
   published: ['green', 'Published'],
   private: ['neutral', 'Private'],
   invited: ['gold', 'Invite sent'],
-  notreceived: ['neutral', 'Not yet received'],
+  notreceived: ['neutral', 'Not received'],
 }
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   const [tone, text] = statusMap[status] ?? ['neutral', status]
@@ -215,14 +269,14 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
 
 /* ---------- Layout bits ---------- */
 export function Card({ children, className, pad = true }: { children: ReactNode; className?: string; pad?: boolean }) {
-  return <section className={cn('bg-white border border-sand-200 rounded-[14px] shadow-card transition-[transform,box-shadow,border-color] duration-200', pad && 'p-5', className)}>{children}</section>
+  return <section className={cn('bg-white border border-sand-200 rounded-[14px] shadow-card transition-[transform,box-shadow,border-color] duration-200', pad && 'p-4 sm:p-5', className)}>{children}</section>
 }
 export function CardHeader({ title, desc, action }: { title: ReactNode; desc?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
       <div className="min-w-0">
-        <h3 className="text-[17px] font-semibold text-ink">{title}</h3>
-        {desc && <p className="text-sm text-muted mt-0.5">{desc}</p>}
+        <h3 className="text-base sm:text-[17px] font-semibold text-ink">{title}</h3>
+        {desc && <p className="text-[13px] sm:text-sm text-muted mt-0.5">{desc}</p>}
       </div>
       {action}
     </div>
@@ -234,8 +288,8 @@ export function PageHeader({ title, desc, actions, back }: { title: ReactNode; d
       {back && <Link to={back.to} className="text-sm font-medium text-pine-700 hover:underline">← {back.label}</Link>}
       <div className="flex flex-wrap items-end justify-between gap-4 mt-1">
         <div className="min-w-0">
-          <h1 className="text-[28px] sm:text-[32px] leading-tight font-semibold text-pine-950">{title}</h1>
-          {desc && <p className="text-muted mt-1 max-w-2xl">{desc}</p>}
+          <h1 className="text-[22px] sm:text-[28px] lg:text-[32px] leading-tight font-semibold text-pine-950">{title}</h1>
+          {desc && <p className="text-sm sm:text-base text-muted mt-1 max-w-2xl">{desc}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
       </div>
@@ -246,7 +300,7 @@ export function Stat({ label, value, sub, tone }: { label: string; value: ReactN
   return (
     <Card className="p-4!">
       <p className="text-[13px] font-medium text-muted">{label}</p>
-      <p className={cn('font-display text-3xl font-semibold mt-1 tabular-nums', tone === 'warn' ? 'text-clay-600' : 'text-pine-900')}>{value}</p>
+      <p className={cn('font-display text-2xl sm:text-3xl font-semibold mt-1 tabular-nums', tone === 'warn' ? 'text-clay-600' : 'text-pine-900')}>{value}</p>
       {sub && <p className="text-[13px] text-muted mt-1">{sub}</p>}
     </Card>
   )
@@ -536,10 +590,10 @@ export function Toggle({ checked, onChange, label, desc }: { checked: boolean; o
     </div>
   )
 }
-export function Checkbox({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode }) {
+export function Checkbox({ checked, onChange, label, className }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; className?: string }) {
   return (
-    <label className="flex items-start gap-2.5 text-sm cursor-pointer">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 accent-[#135a40]" />
+    <label className={cn('flex items-start gap-2 text-[13px] sm:text-sm leading-snug cursor-pointer', className)}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#135a40]" />
       <span>{label}</span>
     </label>
   )
@@ -579,7 +633,7 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
         return (
           <button key={t.value} type="button" role="tab" aria-selected={active} onClick={() => onChange(t.value)}
             className={cn(
-              'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] text-sm font-semibold whitespace-nowrap transition-all',
+              'inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-[9px] text-[13px] sm:text-sm font-semibold whitespace-nowrap transition-all',
               active ? 'bg-white text-pine-950 shadow-card ring-1 ring-sand-200/80' : 'text-muted hover:text-ink hover:bg-white/60',
             )}>
             <span>{t.label}</span>
@@ -690,15 +744,15 @@ export function Modal({ open, onClose, title, desc, children, footer, wide, side
       <div role="dialog" aria-modal="true" aria-label={title}
         className={cn('relative bg-white w-full flex flex-col shadow-pop',
           side ? cn('h-full sm:max-w-xl', closing ? 'anim-drawer-out' : 'anim-drawer-in') : cn('max-h-[92dvh] rounded-t-[20px] sm:rounded-[20px]', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg', closing ? 'anim-sheet-out' : 'anim-sheet-in'))}>
-        <div className={cn('flex items-start justify-between gap-4 px-5 sm:px-6 py-4 border-b border-sand-200/80 bg-ivory-50/70', !side && 'rounded-t-[20px]')}>
+        <div className={cn('flex items-start justify-between gap-4 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-sand-200/80 bg-ivory-50/70', !side && 'rounded-t-[20px]')}>
           <div>
-            <h2 className="text-xl font-bold text-pine-950">{title}</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-pine-950">{title}</h2>
             {desc && <p className="text-sm text-muted mt-1">{desc}</p>}
           </div>
           <button type="button" onClick={requestClose} aria-label="Close" className="size-9 inline-flex items-center justify-center -mr-1.5 mt-0.5 rounded-full text-muted hover:bg-ivory-200 hover:rotate-90 shrink-0"><X size={20} /></button>
         </div>
-        <div className="px-5 sm:px-6 py-5 overflow-y-auto no-scrollbar space-y-5 flex-1">{children}</div>
-        {footer && <div className={cn('px-5 sm:px-6 pt-4 pb-safe border-t border-sand-200/80 bg-ivory-50/50 flex flex-wrap items-center justify-end gap-3', !side && 'sm:rounded-b-[20px]')}>{footer}</div>}
+        <div className="px-4 sm:px-6 py-4 sm:py-5 overflow-y-auto no-scrollbar space-y-5 flex-1">{children}</div>
+        {footer && <div className={cn('px-4 sm:px-6 pt-4 pb-safe border-t border-sand-200/80 bg-ivory-50/50 flex flex-wrap items-center justify-end gap-3', !side && 'sm:rounded-b-[20px]')}>{footer}</div>}
       </div>
     </div>,
     document.body,
@@ -756,7 +810,8 @@ export function useLoading(ms = 500) {
 }
 
 /* ---------- Toast ---------- */
-const ToastCtx = createContext<(m: string, tone?: 'success' | 'error') => void>(() => {})
+const gToast = globalThis as { __IFTARLINK_TOAST_CTX__?: ReturnType<typeof createContext<(m: string, tone?: 'success' | 'error') => void>> }
+const ToastCtx = (gToast.__IFTARLINK_TOAST_CTX__ ??= createContext<(m: string, tone?: 'success' | 'error') => void>(() => {}))
 export const useToast = () => useContext(ToastCtx)
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [t, setT] = useState<{ id: number; m: string; tone: string }[]>([])
