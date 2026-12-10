@@ -274,11 +274,11 @@ export function Card({ children, className, pad = true }: { children: ReactNode;
 export function CardHeader({ title, desc, action }: { title: ReactNode; desc?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-      <div className="min-w-0">
+      <div className="flex-1 min-w-0">
         <h3 className="text-base sm:text-[17px] font-semibold text-ink">{title}</h3>
         {desc && <p className="text-[13px] sm:text-sm text-muted mt-0.5">{desc}</p>}
       </div>
-      {action}
+      {action && <div className="flex flex-wrap items-center gap-2 shrink-0">{action}</div>}
     </div>
   )
 }
@@ -627,7 +627,7 @@ export function OptionCards<T extends string>({ value, onChange, options }: { va
 /* ---------- Tabs ---------- */
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; count?: number }[] }) {
   return (
-    <div role="tablist" className="inline-flex flex-wrap gap-1 p-1 rounded-md bg-ivory-200/80 border border-sand-200 mb-6 max-w-full">
+    <div role="tablist" className="flex sm:inline-flex flex-wrap gap-1 p-1 rounded-md bg-ivory-200/80 border border-sand-200 mb-6 max-w-full">
       {tabs.map((t) => {
         const active = value === t.value
         return (
@@ -780,13 +780,18 @@ export function Alert({ tone = 'info', title, children, action }: { tone?: 'info
   }[tone] as [string, typeof Info]
   const Ic = m[1]
   return (
-    <div className={cn('flex flex-wrap sm:flex-nowrap gap-3 rounded-md border p-3.5 text-sm', m[0])} role={tone === 'error' ? 'alert' : undefined}>
-      <Ic size={18} className="shrink-0 mt-0.5" />
-      <div className="flex-1 min-w-0">
-        {title && <p className="font-semibold">{title}</p>}
-        {children && <div className={cn(title && 'mt-0.5', 'opacity-90')}>{children}</div>}
+    <div
+      className={cn('flex flex-col md:flex-row md:items-center gap-3 rounded-md border p-3.5 sm:p-4 text-sm', m[0])}
+      role={tone === 'error' ? 'alert' : undefined}
+    >
+      <div className="flex items-start gap-2.5 flex-1 min-w-0">
+        <Ic size={18} className="shrink-0 mt-0.5" />
+        <div className="flex-1 min-w-0">
+          {title && <p className="font-semibold leading-snug">{title}</p>}
+          {children && <div className={cn(title && 'mt-1', 'opacity-90 leading-relaxed')}>{children}</div>}
+        </div>
       </div>
-      {action}
+      {action && <div className="flex flex-wrap items-center gap-2 shrink-0 pl-7 md:pl-0">{action}</div>}
     </div>
   )
 }

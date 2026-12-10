@@ -375,7 +375,7 @@ function Roles() {
   return (
     <div>
       <Alert tone="info" title="Permissions are enforced on the server">Hiding a button is never the only protection. Anyone without access cannot read or change those records, even by other means.</Alert>
-      <div className="flex justify-between items-center my-4"><h3 className="font-semibold text-lg">Role permissions</h3><Button variant="secondary" size="sm" onClick={() => setAdd(true)}><Plus size={15} />Create custom role</Button></div>
+      <div className="flex flex-wrap justify-between items-center gap-2 my-4"><h3 className="font-semibold text-lg">Role permissions</h3><Button variant="secondary" size="sm" onClick={() => setAdd(true)}><Plus size={15} />Create custom role</Button></div>
       <Card pad={false} className="overflow-x-auto no-scrollbar"><table className="w-full text-sm min-w-190">
         <thead><tr className="text-left text-xs uppercase tracking-wide text-muted border-b border-sand-200"><th className="px-5 py-3 font-semibold">Area</th>{st.roles.map((r) => <th key={r.id} className="px-3 py-3 font-semibold normal-case text-[13px] text-ink">{r.name}<span className="block font-normal text-xs text-muted max-w-40">{r.desc}</span></th>)}</tr></thead>
         <tbody className="divide-y divide-sand-200">{MODULES.map((m) => (
@@ -539,7 +539,7 @@ function Verification() {
   return (
     <div className="max-w-2xl space-y-6">
       <Card>
-        <div className="flex items-start justify-between gap-3 mb-4"><div><h3 className="text-[17px] font-semibold">Verification status</h3><p className="text-sm text-muted mt-0.5">A verified badge appears on public pages only after a human review—never from flyers alone.</p></div>
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4"><div className="min-w-0 flex-1"><h3 className="text-[17px] font-semibold">Verification status</h3><p className="text-sm text-muted mt-0.5">A verified badge appears on public pages only after a human review—never from flyers alone.</p></div>
           <Badge tone={v === 'verified' ? 'solid' : v === 'in_review' ? 'gold' : 'neutral'}>{v === 'verified' ? 'Verified' : v === 'in_review' ? 'In review' : 'Not verified'}</Badge></div>
         <ol className="space-y-3.5">{steps.map(([t, d], i) => { const done = i < 1 || (v === 'verified'); const active = !done && i === (v === 'in_review' ? 3 : 1); return (
           <li key={t} className="flex gap-3"><span className={cn('size-6 rounded-full flex items-center justify-center shrink-0 mt-0.5', done ? 'bg-pine-700 text-white' : active ? 'bg-gold-100 text-gold-700' : 'bg-sand-200 text-faint')}>{done ? <Check size={14} /> : <Circle size={10} />}</span>
@@ -748,7 +748,7 @@ function PlanAccess() {
         </ul>
         <div className="mt-5 pt-4 border-t border-sand-200 flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-muted">Proposed future tiers (Free, Pro, Enterprise) have no approved prices until pilot validation completes.</span>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" onClick={downloadExport}><Download size={14} />Export workspace JSON</Button>
             <Button variant="secondary" size="sm" to="/plans">View proposed future tiers <ArrowRight size={14} /></Button>
           </div>

@@ -128,10 +128,10 @@ export function Overview() {
         tone="info"
         title={st.org.verification === 'in_review' ? 'Complete your verification checklist before approval' : 'Verify your organisation to accept donations safely'}
         action={
-          <div className="flex flex-wrap gap-2">
+          <>
             <Button size="sm" variant="secondary" onClick={() => setVerifyModal(true)}>View checklist</Button>
             <Button size="sm" onClick={goVerify}>Go to Verification</Button>
-          </div>
+          </>
         }
       >
         Before IftarLink approves your submission, make sure you add your receiving bank account, leadership endorsement details, and donation flyer (letterhead is optional).
@@ -387,10 +387,10 @@ export function Overview() {
             tone="info"
             title="New: Set the amount needed for your iftar"
             action={
-              <div className="flex flex-wrap gap-2">
+              <>
                 <Button size="sm" variant="secondary" onClick={dismissGoalAlert}>Remind me later</Button>
                 <Button size="sm" onClick={openGoalModal}>Set amount needed</Button>
-              </div>
+              </>
             }
           >
             You haven’t set a monetary target for <b>{prog.name}</b> yet. Add the amount you need so donors and your team see a live progress bar as funds arrive.
@@ -400,8 +400,8 @@ export function Overview() {
 
       {/* Active programme */}
       <Card className="mb-6 p-0! overflow-hidden">
-        <div className="bg-pine-900 text-white p-5 sm:p-6 flex flex-wrap gap-6 items-center justify-between">
-          <div>
+        <div className="bg-pine-900 text-white p-4 sm:p-6 flex flex-wrap gap-6 items-center justify-between">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 mb-1"><Badge tone="gold">{prog.status === 'active' ? 'Active programme' : prog.status === 'completed' ? 'Archived programme' : 'Draft programme'}</Badge></div>
             <h2 className="text-2xl font-semibold text-ivory-50">{prog.name}</h2>
             <p className="text-pine-200 text-sm mt-1">
@@ -512,7 +512,7 @@ export function Overview() {
                     <li key={e.id}><Link to={`/app/events/${e.id}`} className="grid sm:grid-cols-[150px_1fr_auto] gap-x-6 gap-y-2 items-center px-5 py-4 hover:bg-ivory-100">
                       <div><p className="font-semibold">{e.name}</p><p className="text-[13px] text-muted">{fmtDate(e.date)} · {e.time}</p></div>
                       <div>
-                        <div className="flex justify-between text-xs text-muted mb-1.5"><span>{Math.round(s.covered * 100)}% pledged · {Math.round(s.received * 100)}% received</span><span>{s.openItems} items still needed</span></div>
+                        <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs text-muted mb-1.5"><span>{Math.round(s.covered * 100)}% pledged · {Math.round(s.received * 100)}% received</span><span>{s.openItems} items still needed</span></div>
                         <Coverage required={100} pledged={s.covered * 100} received={s.received * 100} />
                       </div>
                       <div className="text-[13px] text-muted flex flex-wrap items-center gap-2 sm:justify-end"><span className="inline-flex items-center gap-1"><Users size={14} />{v.confirmed}/{v.needed}</span> <StatusBadge status={e.status} /></div>
@@ -551,7 +551,7 @@ export function Overview() {
             <ul className="space-y-3.5">
               {gaps.map(({ r, f }) => (
                 <li key={r.id}>
-                  <div className="flex justify-between text-sm"><span className="font-medium">{r.name}</span><span className="text-clay-600 font-semibold">{f.gap} needed</span></div>
+                  <div className="flex justify-between gap-2 text-sm"><span className="font-medium min-w-0">{r.name}</span><span className="text-clay-600 font-semibold shrink-0">{f.gap} needed</span></div>
                   <p className="text-xs text-muted mb-1.5">{st.eventName(r.eventId)} · {r.shift}</p>
                   <Coverage required={f.needed} pledged={f.confirmed + f.pending} received={f.confirmed} height={6} />
                 </li>

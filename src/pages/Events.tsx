@@ -404,7 +404,7 @@ export function EventDetail({ id }: { id: string }) {
                   title="Monetary donations"
                   desc={fund.note || (fund.tracking === 'received_only' ? 'Tracking confirmed receipts only on the public progress bar.' : 'Showing donor-reported pledges plus confirmed bank/cash receipts.')}
                   action={
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button size="sm" onClick={() => setLogRec({ open: true, amount: '', method: 'bank', who: '', note: '', err: '' })}><Plus size={14} />Log amount received</Button>
                       <Button size="sm" variant="ghost" onClick={() => setModal('edit')}>Edit goal</Button>
                       <Button size="sm" variant="secondary" to="/app/contributions">Financial records</Button>
