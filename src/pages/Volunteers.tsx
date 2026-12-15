@@ -257,7 +257,7 @@ export function VolunteersPage() {
                 return (<Card key={v.id} className="p-4!"><div className="flex gap-3"><Avatar name={v.name} size={40} /><div className="min-w-0"><p className="font-semibold">{v.name}</p><p className="text-[13px] text-muted">{v.area}</p></div></div>
                   <p className="text-[13px] mt-3 text-muted"><b className="text-ink">Available:</b> {v.availability.join(', ')}</p>
                   <p className="text-[13px] mt-1 text-muted"><b className="text-ink">Prefers:</b> {v.prefs.join(', ') || 'No preference'}</p>
-                  <div className="flex flex-wrap justify-between items-center gap-2 mt-3 pt-3 border-t border-sand-200 text-[13px]"><span className="text-muted inline-flex items-center gap-1"><Phone size={13} />{v.phone}</span><Badge tone={mine ? 'green' : 'neutral'}>{mine} confirmed shifts</Badge></div></Card>)
+                  <div className="flex flex-wrap justify-between items-center gap-2 mt-3 pt-3 border-t border-sand-200 text-[13px]"><span className="text-muted inline-flex items-center gap-1"><Phone size={13} />{v.phone}</span><Badge tone={mine ? 'green' : 'neutral'}>{mine} confirmed {mine === 1 ? 'shift' : 'shifts'}</Badge></div></Card>)
               })}
             </div>
           )}</div>)}

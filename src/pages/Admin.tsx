@@ -236,7 +236,7 @@ export function AdminPage() {
       setRejectReason('')
       await load()
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Action failed')
+      toast(err instanceof Error ? err.message : 'Action failed', 'error')
     } finally {
       setBusyId(null)
     }
@@ -251,7 +251,7 @@ export function AdminPage() {
       toast(`Unpublished ${eventName || 'event'} (moved to draft)`)
       await load()
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Action failed')
+      toast(err instanceof Error ? err.message : 'Action failed', 'error')
     } finally {
       setBusyId(null)
     }
@@ -266,7 +266,7 @@ export function AdminPage() {
       toast('Report dismissed')
       await load()
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Action failed')
+      toast(err instanceof Error ? err.message : 'Action failed', 'error')
     } finally {
       setBusyId(null)
     }
@@ -287,19 +287,19 @@ export function AdminPage() {
   return (
     <div className="min-h-screen bg-ivory-100 text-ink">
       <header className="sticky top-0 z-20 border-b border-sand-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6 sm:py-3.5">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
             <Link to="/" className="shrink-0"><Logo /></Link>
             <Badge tone="solid">Platform Admin</Badge>
             {data && (
               <Badge tone="green">Live &middot; {data.dataSource === 'supabase' ? 'Supabase' : 'Local DB'}</Badge>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} className="whitespace-nowrap">
               <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </Button>
-            <Button variant="secondary" size="sm" to="/app">Back to Workspace</Button>
+            <Button variant="secondary" size="sm" to="/app" className="whitespace-nowrap">Back to Workspace</Button>
           </div>
         </div>
       </header>

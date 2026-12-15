@@ -95,6 +95,7 @@ function ShareIftarControl({
   state,
   kind,
   summaryLine,
+  className,
 }: {
   eventId: string
   eventName: string
@@ -103,9 +104,11 @@ function ShareIftarControl({
   state?: string
   kind: 'appeal' | 'iftar'
   summaryLine?: string
+  className?: string
 }) {
   const toast = useToast()
   const [open, setOpen] = useState(false)
+  const [alignLeft, setAlignLeft] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -142,11 +145,18 @@ function ShareIftarControl({
         if ((err as { name?: string })?.name === 'AbortError') return
       }
     }
+    if (!open && boxRef.current && typeof window !== 'undefined') {
+      const btnRect = boxRef.current.getBoundingClientRect()
+      const cardEl = boxRef.current.closest('section')
+      const containerLeft = cardEl ? cardEl.getBoundingClientRect().left : 0
+      const spaceOnLeft = Math.min(btnRect.right, btnRect.right - containerLeft)
+      setAlignLeft(spaceOnLeft < 224)
+    }
     setOpen((v) => !v)
   }
 
   return (
-    <div ref={boxRef} className="relative">
+    <div ref={boxRef} className={cn('relative', className)}>
       <button
         type="button"
         onClick={() => { void handleClick() }}
@@ -161,7 +171,10 @@ function ShareIftarControl({
         <div
           role="dialog"
           aria-label="Share iftar options"
-          className="absolute right-0 bottom-full mb-2 z-30 w-56 rounded-xl border border-sand-200 bg-white p-1.5 shadow-pop anim-pop origin-bottom-right space-y-0.5"
+          className={cn(
+            'absolute bottom-full mb-2 z-30 w-56 rounded-xl border border-sand-200 bg-white p-1.5 shadow-pop anim-pop space-y-0.5',
+            alignLeft ? 'left-0 origin-bottom-left' : 'right-0 origin-bottom-right',
+          )}
         >
           <a
             href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
@@ -252,31 +265,34 @@ function IftarVenueCard({ ev, distanceLabel }: { ev: DiscoverIftar; distanceLabe
         </ul>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-sand-200">
-        <Button size="sm" variant={ev.isToday ? 'primary' : 'secondary'} className="flex-1 min-w-44 whitespace-nowrap" to={`/e/${ev.eventId}`}>
+      <div className="space-y-2 pt-3 border-t border-sand-200">
+        <Button size="sm" variant={ev.isToday ? 'primary' : 'secondary'} className="w-full whitespace-nowrap" to={`/e/${ev.eventId}`}>
           {ev.hasOpenNeeds ? 'Details & support' : 'View event'}
           <ArrowRight size={14} />
         </Button>
-        {mapsHref && (
-          <a
-            href={mapsHref}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 rounded-full border border-sand-300 bg-white text-[13px] font-semibold text-pine-800 hover:bg-ivory-50 whitespace-nowrap"
-          >
-            <ExternalLink size={13} />
-            Directions
-          </a>
-        )}
-        <ShareIftarControl
-          eventId={ev.eventId}
-          eventName={ev.eventName}
-          orgName={ev.orgName}
-          city={ev.city}
-          state={ev.state}
-          kind="iftar"
-          summaryLine={`${fmtDate(ev.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ev.time}`}
-        />
+        <div className="flex items-center gap-2">
+          {mapsHref && (
+            <a
+              href={mapsHref}
+              target="_blank"
+              rel="noreferrer"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 rounded-full border border-sand-300 bg-white text-[13px] font-semibold text-pine-800 hover:bg-ivory-50 whitespace-nowrap"
+            >
+              <ExternalLink size={13} />
+              Directions
+            </a>
+          )}
+          <ShareIftarControl
+            eventId={ev.eventId}
+            eventName={ev.eventName}
+            orgName={ev.orgName}
+            city={ev.city}
+            state={ev.state}
+            kind="iftar"
+            summaryLine={`${fmtDate(ev.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ev.time}`}
+            className={!mapsHref ? 'ml-auto' : undefined}
+          />
+        </div>
       </div>
     </Card>
   )

@@ -382,7 +382,7 @@ export function FinancialPanel() {
   return (
     <div>
       <div className="grid sm:grid-cols-3 gap-4 mb-5">
-        <Stat label="Received (confirmed)" value={formatMoney(sum(rec), st.org.currency, st.org.locale)} sub={`${rec.length} records`} />
+        <Stat label="Received (confirmed)" value={formatMoney(sum(rec), st.org.currency, st.org.locale)} sub={`${rec.length} ${rec.length === 1 ? 'record' : 'records'}`} />
         <Stat label="Bank transfers received" value={formatMoney(sum(rec.filter((f) => f.method === 'bank')), st.org.currency, st.org.locale)} sub="Counted after confirmation" />
         <Stat label="Cash received" value={formatMoney(sum(rec.filter((f) => f.method === 'cash')), st.org.currency, st.org.locale)} sub={`Expected, not counted: ${formatMoney(sum(st.financials.filter((f) => f.status === 'expected')), st.org.currency, st.org.locale)}`} />
       </div>

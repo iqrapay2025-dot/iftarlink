@@ -406,7 +406,8 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' THEN
+  IF current_user NOT IN ('service_role', 'postgres', 'supabase_admin')
+     AND coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' THEN
     IF NEW.verification_status IS DISTINCT FROM OLD.verification_status AND NEW.verification_status <> 'in_review' THEN
       RAISE EXCEPTION 'Only platform administrators can verify an organisation';
     END IF;

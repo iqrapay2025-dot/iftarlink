@@ -73,6 +73,19 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
     setJustOpenedUnread(new Set())
   }
 
+  useEffect(() => {
+    if (!notif) return
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeNotif()
+    }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [notif])
+
+  useEffect(() => {
+    if (notif) closeNotif()
+  }, [path])
+
   const toggleNotif = () => {
     if (notif) {
       closeNotif()

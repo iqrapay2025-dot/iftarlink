@@ -1461,7 +1461,7 @@ const server = http.createServer(async (req, res) => {
             .from('organisations')
             .update({ verification_status: nextStatus })
             .eq('id', targetOrgId)
-          if (updErr) throw updErr
+          if (updErr) return sendJson(res, 500, { error: updErr.message || 'Could not update verification status' })
 
           let emailSent = false
           if (nextStatus === 'verified' || nextStatus === 'unverified') {
