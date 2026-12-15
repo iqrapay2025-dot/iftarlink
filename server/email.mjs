@@ -59,6 +59,15 @@ function extractHttpsOrigin(candidate) {
   }
 }
 
+export function resolvePublicOrigin(appUrl) {
+  return (
+    extractHttpsOrigin(process.env.APP_URL || process.env.SITE_URL) ||
+    extractHttpsOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL) ||
+    extractHttpsOrigin(appUrl) ||
+    DEFAULT_PUBLIC_ORIGIN
+  )
+}
+
 export function resolveLogoUrl(appUrl) {
   const custom = String(process.env.EMAIL_LOGO_URL || '').trim()
   if (custom) {
@@ -69,12 +78,7 @@ export function resolveLogoUrl(appUrl) {
       // Ignore invalid EMAIL_LOGO_URL
     }
   }
-  const origin =
-    extractHttpsOrigin(process.env.APP_URL || process.env.SITE_URL) ||
-    extractHttpsOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL) ||
-    extractHttpsOrigin(appUrl) ||
-    DEFAULT_PUBLIC_ORIGIN
-  return `${origin}/logo-dark.png`
+  return `${resolvePublicOrigin(appUrl)}/logo-dark.png`
 }
 
 function detailTable(rows) {
@@ -121,6 +125,7 @@ function ctaButton(label, href) {
 }
 
 export function emailLayout({ badge, title, preheader, bodyHtml, appUrl, footerNote }) {
+  const origin = resolvePublicOrigin(appUrl)
   const logoUrl = resolveLogoUrl(appUrl)
   const brandHeader = logoUrl
     ? `<img src="${esc(logoUrl)}" alt="IftarLink" width="56" height="36" style="display:block;width:56px;height:36px;border:0;outline:none;text-decoration:none;color:#ffffff;font-size:18px;font-weight:700;" />`
@@ -175,6 +180,20 @@ export function emailLayout({ badge, title, preheader, bodyHtml, appUrl, footerN
               <td style="background-color:#f5f8ea;border-top:1px solid #d8dfc2;padding:18px 28px;font-size:12px;line-height:1.5;color:#4b5a52;">
                 ${footerNote ? `<div style="margin-bottom:6px;color:#0d1f19;">${esc(footerNote)}</div>` : ''}
                 <div>IftarLink &middot; Ramadan Iftar Coordination for Mosques &amp; Muslim Organisations</div>
+                <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:12px;">
+                  <tr>
+                    <td style="padding-right:8px;">
+                      <a href="https://www.instagram.com/iftarlink/" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:6px 12px;background-color:#ffffff;border:1px solid #d8dfc2;border-radius:999px;font-size:12px;font-weight:600;color:#0b2b23;text-decoration:none;">
+                        <img src="${esc(origin)}/icons/instagram-email.png" alt="Instagram" width="14" height="14" style="display:inline-block;vertical-align:-2px;margin-right:6px;border:0;outline:none;" />Instagram
+                      </a>
+                    </td>
+                    <td>
+                      <a href="https://x.com/iftarlink" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:6px 12px;background-color:#ffffff;border:1px solid #d8dfc2;border-radius:999px;font-size:12px;font-weight:600;color:#0b2b23;text-decoration:none;">
+                        <img src="${esc(origin)}/icons/x-email.png" alt="X" width="13" height="13" style="display:inline-block;vertical-align:-2px;margin-right:6px;border:0;outline:none;" />X
+                      </a>
+                    </td>
+                  </tr>
+                </table>
               </td>
             </tr>
           </table>
