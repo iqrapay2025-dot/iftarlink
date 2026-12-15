@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowUpRight, BookOpen, CalendarRange, LayoutDashboard, Menu as MenuIcon, ShieldCheck, Users, X } from 'lucide-react'
-import { Button, Logo, Reveal, cn, useExit } from './ui'
+import { Button, InstagramIcon, Logo, Reveal, SOCIAL_LINKS, XIcon, cn, useExit } from './ui'
 import { Link, NavLink } from '../lib/router'
 import { useOptionalStore } from '../lib/store'
 
@@ -87,7 +87,7 @@ export function SiteNav({ path }: { path: string }) {
                     <NavLink key={h} to={h} path={path} style={{ transitionDelay: open ? (i + 3) * 40 + 'ms' : '0ms' }}
                       className={(a) => cn('flex items-center justify-between px-3 py-3 rounded-xl text-[15px] font-semibold hover:bg-white/10 active:bg-white/15 transition-all duration-300', a && 'bg-white/10', open ? 'translate-x-0 opacity-100' : '-translate-x-4 opacity-0')}>{l}<ArrowUpRight size={15} className="text-white/40" /></NavLink>
                   ))}
-                  <div className="pt-4 mt-3 border-t border-white/10">
+                  <div className="pt-4 mt-3 border-t border-white/10 space-y-3">
                     {currentUser ? (
                       <Button to="/app" variant="gold" className="w-full">Open workspace <ArrowUpRight size={15} /></Button>
                     ) : (
@@ -96,6 +96,31 @@ export function SiteNav({ path }: { path: string }) {
                         <Button to="/signup" variant="gold" className="w-full">Get started</Button>
                       </div>
                     )}
+                    <div className="flex items-center justify-between px-1 pt-1 text-xs text-white/70">
+                      <span>Follow IftarLink</span>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={SOCIAL_LINKS.instagram}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label="Follow IftarLink on Instagram"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
+                        >
+                          <InstagramIcon size={14} />
+                          <span>Instagram</span>
+                        </a>
+                        <a
+                          href={SOCIAL_LINKS.x}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label="Follow IftarLink on X"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
+                        >
+                          <XIcon size={13} />
+                          <span>X</span>
+                        </a>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -114,7 +139,32 @@ export function SiteFooter() {
   return (
     <footer className="px-4 sm:px-10 lg:px-12 py-8 sm:py-10 flex flex-wrap gap-8 justify-between items-start text-[13px] sm:text-sm text-muted border-t border-sand-200">
       <div><Link to="/"><Logo /></Link><p className="mt-3 max-w-xs">Bringing communities together, one meal at a time.</p>
-        <p className="mt-4 inline-flex items-center gap-1.5 text-xs"><ShieldCheck size={14} />Free for mosques · Direct to your bank</p></div>
+        <p className="mt-4 inline-flex items-center gap-1.5 text-xs"><ShieldCheck size={14} />Free for mosques · Direct to your bank</p>
+        <div className="mt-4 flex items-center gap-2.5">
+          <a
+            href={SOCIAL_LINKS.instagram}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="IftarLink on Instagram"
+            title="Follow @iftarlink on Instagram"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-sand-200 bg-ivory-50 text-xs font-semibold text-ink hover:bg-gold-100 hover:border-pine-200 transition-colors"
+          >
+            <InstagramIcon size={14} className="text-pine-800" />
+            <span>Instagram</span>
+          </a>
+          <a
+            href={SOCIAL_LINKS.x}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="IftarLink on X"
+            title="Follow @iftarlink on X"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-sand-200 bg-ivory-50 text-xs font-semibold text-ink hover:bg-gold-100 hover:border-pine-200 transition-colors"
+          >
+            <XIcon size={13} className="text-pine-800" />
+            <span>X</span>
+          </a>
+        </div>
+      </div>
       <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-x-8 sm:gap-x-14 gap-y-6 w-full sm:w-auto">
         {col('Product', [['Explore iftars', '/explore'], ['User guide', '/guide'], ['Features', '/features'], ['How it works', '/how-it-works'], ['Plans', '/plans']])}
         {col('Trust', [['Trust & privacy', '/trust'], ['Terms & conditions', '/terms'], ['Help & contact', '/contact']])}

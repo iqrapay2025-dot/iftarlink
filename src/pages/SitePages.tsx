@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, Check, ChevronDown, Lock, Mail, MapPin, Phone, X, ShieldAlert, Eye, EyeOff, Globe, HandCoins, ShieldCheck, Database } from 'lucide-react'
-import { Alert, Badge, Button, Field, Input, Reveal, Segmented, Select, StatusBadge, Textarea, cn, useToast } from '../components/ui'
+import { Alert, Badge, Button, Field, Input, InstagramIcon, Reveal, SOCIAL_LINKS, Segmented, Select, StatusBadge, Textarea, XIcon, cn, useToast } from '../components/ui'
 import { CtaBand, PageHero, SectionHead } from '../components/SiteLayout'
 import { Link, navigate } from '../lib/router'
 
@@ -367,6 +367,34 @@ export function ContactPage() {
         </div></Reveal>
         <Reveal dir="right"><div className="space-y-4">
           {[[Mail, 'Email', 'iftarlink@gmail.com'], [Phone, 'WhatsApp / phone', 'Available through pilot onboarding'], [MapPin, 'Region', 'Nigeria-first · Lagos, Nigeria']].map(([I, t, d]) => { const Ic = I as typeof Mail; return <div key={t as string} className="flex gap-4 rounded-xl bg-ivory-100 p-4 hover:bg-gold-50 transition-colors"><span className="size-10 rounded-full bg-pine-900 text-gold-400 flex items-center justify-center shrink-0"><Ic size={18} /></span><div><p className="font-bold">{t as string}</p><p className="text-sm text-muted">{d as string}</p></div></div> })}
+          <div className="flex gap-4 rounded-xl bg-ivory-100 p-4">
+            <span className="size-10 rounded-full bg-pine-900 text-gold-400 flex items-center justify-center shrink-0">
+              <Globe size={18} />
+            </span>
+            <div className="min-w-0">
+              <p className="font-bold">Social channels</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <a
+                  href={SOCIAL_LINKS.instagram}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-sand-200 text-xs font-semibold text-ink hover:bg-gold-100 transition-colors"
+                >
+                  <InstagramIcon size={14} className="text-pine-800" />
+                  <span>@iftarlink</span>
+                </a>
+                <a
+                  href={SOCIAL_LINKS.x}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-sand-200 text-xs font-semibold text-ink hover:bg-gold-100 transition-colors"
+                >
+                  <XIcon size={13} className="text-pine-800" />
+                  <span>@iftarlink</span>
+                </a>
+              </div>
+            </div>
+          </div>
         </div></Reveal>
       </section>
       <section className="px-4 sm:px-10 lg:px-12 pb-16 max-w-3xl mx-auto"><SectionHead title="Frequently asked questions" left /><div className="mt-6"><Faq /></div></section>

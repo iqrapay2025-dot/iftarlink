@@ -17,7 +17,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react'
-import { Alert, Button, Reveal, Segmented, cn } from '../components/ui'
+import { Alert, Button, InstagramIcon, Reveal, SOCIAL_LINKS, Segmented, XIcon, cn } from '../components/ui'
 import { CtaBand, PageHero, SectionHead } from '../components/SiteLayout'
 
 interface GuideStep {
@@ -471,6 +471,26 @@ export function GuidePage() {
                 >
                   <Mail size={15} />
                   Email iftarlink@gmail.com
+                </a>
+                <a
+                  href={SOCIAL_LINKS.instagram}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Follow IftarLink on Instagram"
+                  className="inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2.5 rounded-full border border-white/25 text-sm font-semibold text-white hover:bg-white/10 transition-colors"
+                >
+                  <InstagramIcon size={15} />
+                  <span>Instagram</span>
+                </a>
+                <a
+                  href={SOCIAL_LINKS.x}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Follow IftarLink on X"
+                  className="inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2.5 rounded-full border border-white/25 text-sm font-semibold text-white hover:bg-white/10 transition-colors"
+                >
+                  <XIcon size={14} />
+                  <span>X</span>
                 </a>
               </div>
             </div>
