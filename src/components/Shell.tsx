@@ -149,6 +149,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
   const userMenu = (
     <Menu items={[
       { label: 'Organisation settings', onClick: () => navigate('/app/settings') },
+      { label: 'User guide', onClick: () => navigate('/guide') },
       { label: 'View public site', onClick: () => navigate('/') },
       'sep',
       { label: 'Sign out', onClick: () => { void (async () => { await disablePushNotifications().catch(() => null); await sbSignOut().catch(() => null); setCurrentUser(null); if (!isSupabaseEnabled) void syncApi('/api/auth/signout', 'POST'); navigate('/signin') })() } },

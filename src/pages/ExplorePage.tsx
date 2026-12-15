@@ -5,6 +5,7 @@ import { CtaBand } from '../components/SiteLayout'
 import { fmtDate, type FundingTrackingMode } from '../lib/data'
 import { formatDistanceLabel, haversineKm, NIGERIAN_STATES, normalizeNigerianState, resolveOrgCoords } from '../lib/locations'
 import { disableCommunityPush, enableCommunityPush, getCurrentPushSubscription, getStoredPushAudience, isIosSafariWithoutStandalone, isPushSupported } from '../lib/push'
+import { clearSavedUserLocation, getSavedUserLocation, requestUserLocation } from '../lib/pwa'
 import { buildDirectionsUrl, safeImageSrc } from '../lib/trust'
 
 export interface DiscoverAppeal {
@@ -288,7 +289,7 @@ export function ExplorePage() {
   const [city, setCity] = useState('all')
   const [data, setData] = useState<DiscoverPayload | null>(null)
   const [loading, setLoading] = useState(true)
-  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null)
+  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(() => getSavedUserLocation())
   const [locating, setLocating] = useState(false)
   const [pushSupported] = useState(() => isPushSupported())
   const [iosNeedsInstall] = useState(() => isIosSafariWithoutStandalone())
@@ -406,24 +407,19 @@ export function ExplorePage() {
     }
   }, [])
 
-  const findNearby = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast('Location is unavailable in this browser — select your state from the list instead.', 'error')
-      return
-    }
+  const findNearby = async () => {
     setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocating(false)
-        setUserPos({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+    try {
+      const res = await requestUserLocation()
+      if (res.ok) {
+        setUserPos({ lat: res.lat, lng: res.lng })
         toast('Sorted closest iftars near your location')
-      },
-      () => {
-        setLocating(false)
-        toast('Could not access GPS — you can still pick any state from the dropdown', 'error')
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    )
+      } else {
+        toast(res.error, 'error')
+      }
+    } finally {
+      setLocating(false)
+    }
   }
 
   const activeLocationOptions = useMemo(() => {
@@ -666,11 +662,11 @@ export function ExplorePage() {
               </Select>
             </div>
             {userPos ? (
-              <Button type="button" variant="gold" size="sm" onClick={() => setUserPos(null)} className="shrink-0 h-11 px-4">
+              <Button type="button" variant="gold" size="sm" onClick={() => { clearSavedUserLocation(); setUserPos(null) }} className="shrink-0 h-11 px-4">
                 <LocateFixed size={14} />Near you <X size={13} />
               </Button>
             ) : (
-              <Button type="button" variant="secondary" size="sm" loading={locating} onClick={findNearby} className="shrink-0 h-11 px-4">
+              <Button type="button" variant="secondary" size="sm" loading={locating} onClick={() => { void findNearby() }} className="shrink-0 h-11 px-4">
                 <LocateFixed size={14} />Near me
               </Button>
             )}

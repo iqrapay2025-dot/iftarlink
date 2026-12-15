@@ -44,6 +44,7 @@ const NotFoundPage = lazyNamed(() => import('./pages/SitePages'), 'NotFoundPage'
 const OrganisationsPage = lazyNamed(() => import('./pages/SitePages'), 'OrganisationsPage')
 const TrustPage = lazyNamed(() => import('./pages/SitePages'), 'TrustPage')
 const ExplorePage = lazyNamed(() => import('./pages/ExplorePage'), 'ExplorePage')
+const GuidePage = lazyNamed(() => import('./pages/GuidePage'), 'GuidePage')
 const PlansPage = lazyNamed(() => import('./pages/PlansPage'), 'PlansPage')
 const TermsPage = lazyNamed(() => import('./pages/TermsPage'), 'TermsPage')
 const Onboarding = lazyNamed(() => import('./pages/Auth'), 'Onboarding')
@@ -121,7 +122,7 @@ function Routes({ path }: { path: string }) {
   const pageAnim = stage === 'out' ? 'anim-page-out' : 'anim-page-in'
   let m: Record<string, string> | null
   const wrap = (n: JSX.Element) => <div key={shownPath} className={pageAnim}>{n}</div>
-  const site: Record<string, JSX.Element> = { '/': <Home />, '/explore': <ExplorePage />, '/features': <FeaturesPage />, '/how-it-works': <HowItWorksPage />, '/organisations': <OrganisationsPage />, '/plans': <PlansPage />, '/trust': <TrustPage />, '/terms': <TermsPage />, '/contact': <ContactPage /> }
+  const site: Record<string, JSX.Element> = { '/': <Home />, '/explore': <ExplorePage />, '/guide': <GuidePage />, '/features': <FeaturesPage />, '/how-it-works': <HowItWorksPage />, '/organisations': <OrganisationsPage />, '/plans': <PlansPage />, '/trust': <TrustPage />, '/terms': <TermsPage />, '/contact': <ContactPage /> }
   if (site[shownPath]) return <SiteLayout path={path}><div key={shownPath} className={pageAnim}>{site[shownPath]}</div></SiteLayout>
   if (shownPath === '/signin') return wrap(<GuestOnly><SignIn /></GuestOnly>)
   if (shownPath === '/signup') return wrap(<GuestOnly preferOnboarding><SignUp /></GuestOnly>)
@@ -169,6 +170,12 @@ const ROUTE_SEO: Record<string, SeoConfig> = {
     title: 'Explore Verified Appeals & Today’s Iftars | IftarLink',
     description:
       'Support verified mosques seeking food and monetary donations, or discover community iftars happening today near you.',
+    indexable: true,
+  },
+  '/guide': {
+    title: 'User Guide & Walkthrough | IftarLink',
+    description:
+      'Step-by-step first-time user guide for mosque organisers and community supporters on IftarLink, with troubleshooting answers and direct help.',
     indexable: true,
   },
   '/features': {

@@ -85,7 +85,7 @@ function mapPushError(err: unknown): { blocked?: boolean; error: string } {
   if (name === 'NotAllowedError' || lower.includes('permission') || lower.includes('denied')) {
     return {
       blocked: true,
-      error: 'Notifications are blocked in your browser settings for this site.',
+      error: 'Notifications are blocked in your browser settings for this site. Tap the lock/settings icon in the address bar and allow Notifications.',
     }
   }
   if (
@@ -94,19 +94,30 @@ function mapPushError(err: unknown): { blocked?: boolean; error: string } {
     lower.includes('registration failed') ||
     lower.includes('push service')
   ) {
+    const tag = name ? ` (${name})` : ''
     return {
       error:
-        'Browser push isn’t available in this preview window or browser mode — open IftarLink in Chrome, Edge, Firefox, or Safari (Add to Home Screen on iPhone).',
+        `Browser push could not register in this tab${tag}. If you are in Incognito/Private mode or an in-app browser (WhatsApp, Instagram, preview window), open IftarLink directly in a normal Chrome, Edge, Firefox, or Safari (Add to Home Screen on iPhone) window.`,
     }
   }
   if (lower.includes('sw-timeout') || lower.includes('service worker')) {
     return {
-      error: 'Could not connect to browser notifications right now. Try opening IftarLink in a regular browser tab.',
+      error: 'Could not connect to browser notifications right now. Refresh the page in a regular browser tab and try again.',
     }
   }
   return {
     error: msg || 'Could not enable notifications in this browser.',
   }
+}
+
+function keysEqual(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a) return false
+  const va = new Uint8Array(a)
+  if (va.byteLength !== b.byteLength) return false
+  for (let i = 0; i < va.byteLength; i += 1) {
+    if (va[i] !== b[i]) return false
+  }
+  return true
 }
 
 async function waitForServiceWorkerReady(timeoutMs = 8000): Promise<ServiceWorkerRegistration> {
@@ -127,6 +138,9 @@ async function acquireBrowserSubscription(): Promise<
   | { ok: true; subscription: PushSubscription }
   | { ok: false; blocked?: boolean; error: string }
 > {
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    return { ok: false, error: 'Push notifications require a secure HTTPS connection.' }
+  }
   if (!isPushSupported()) {
     return { ok: false, error: 'This browser does not support web push notifications.' }
   }
@@ -149,23 +163,35 @@ async function acquireBrowserSubscription(): Promise<
       return { ok: false, error: 'Push keys are not configured on the server yet.' }
     }
 
-    await navigator.serviceWorker.register('/sw.js')
-    const reg = await waitForServiceWorkerReady(8000)
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+    const activeReg = reg.active ? reg : await waitForServiceWorkerReady(8000)
 
     const applicationServerKey = urlBase64ToUint8Array(publicKey)
-    let sub = await reg.pushManager.getSubscription()
+    let sub = await activeReg.pushManager.getSubscription()
+    if (sub && !keysEqual(sub.options?.applicationServerKey, applicationServerKey)) {
+      await sub.unsubscribe().catch(() => null)
+      sub = null
+    }
+
     if (!sub) {
       try {
-        sub = await reg.pushManager.subscribe({
+        sub = await activeReg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey,
         })
       } catch (subErr) {
         const errName = subErr instanceof Error ? subErr.name : ''
         if (errName === 'InvalidStateError') {
-          const stale = await reg.pushManager.getSubscription().catch(() => null)
+          const stale = await activeReg.pushManager.getSubscription().catch(() => null)
           if (stale) await stale.unsubscribe().catch(() => null)
-          sub = await reg.pushManager.subscribe({
+          sub = await activeReg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey,
+          })
+        } else if (errName === 'AbortError') {
+          // Brief pause lets Android Chrome finish registering FCM on a fresh SW install
+          await new Promise((r) => window.setTimeout(r, 450))
+          sub = await activeReg.pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey,
           })

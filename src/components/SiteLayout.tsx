@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowUpRight, CalendarRange, LayoutDashboard, Menu as MenuIcon, ShieldCheck, Users, X } from 'lucide-react'
+import { ArrowUpRight, BookOpen, CalendarRange, LayoutDashboard, Menu as MenuIcon, ShieldCheck, Users, X } from 'lucide-react'
 import { Button, Logo, Reveal, cn, useExit } from './ui'
 import { Link, NavLink } from '../lib/router'
 import { useOptionalStore } from '../lib/store'
 
 const mobileQuickLinks = [
+  [BookOpen, 'User guide', 'Step-by-step walkthrough for first-time users', '/guide'],
   [LayoutDashboard, 'Features', 'Everything a Ramadan committee needs', '/features'],
   [CalendarRange, 'How it works', 'From setup to the last iftar', '/how-it-works'],
   [Users, 'For organisations', 'Roles and permissions for your committee', '/organisations'],
@@ -30,6 +31,7 @@ export function SiteNav({ path }: { path: string }) {
   }, [])
   const top = [
     ['/explore', 'Explore iftars'],
+    ['/guide', 'Guide'],
     ['/features', 'Features'],
     ['/how-it-works', 'How it works'],
     ['/plans', 'Plans'],
@@ -114,7 +116,7 @@ export function SiteFooter() {
       <div><Link to="/"><Logo /></Link><p className="mt-3 max-w-xs">Bringing communities together, one meal at a time.</p>
         <p className="mt-4 inline-flex items-center gap-1.5 text-xs"><ShieldCheck size={14} />Free for mosques · Direct to your bank</p></div>
       <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-x-8 sm:gap-x-14 gap-y-6 w-full sm:w-auto">
-        {col('Product', [['Explore iftars', '/explore'], ['Features', '/features'], ['How it works', '/how-it-works'], ['Plans', '/plans']])}
+        {col('Product', [['Explore iftars', '/explore'], ['User guide', '/guide'], ['Features', '/features'], ['How it works', '/how-it-works'], ['Plans', '/plans']])}
         {col('Trust', [['Trust & privacy', '/trust'], ['Terms & conditions', '/terms'], ['Help & contact', '/contact']])}
         {col('Account', [['Sign in', '/signin'], ['Register organisation', '/signup'], ['Workspace', '/app']])}
       </div>

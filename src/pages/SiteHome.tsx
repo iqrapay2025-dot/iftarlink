@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Banknote, CalendarDays, CalendarRange, Check, HandCoins, Lock, MapPin, ShieldCheck, Truck, Users } from 'lucide-react'
 import { Badge, Button, Coverage, CoverageLegend, Reveal, StatusBadge, cn, formatMoney } from '../components/ui'
 import { CtaBand, SectionHead } from '../components/SiteLayout'
+import { WelcomeSetupSheet } from '../components/WelcomeSetupSheet'
 import { Link } from '../lib/router'
 import { fmtDate } from '../lib/data'
 import type { DiscoverPayload } from './ExplorePage'
@@ -491,6 +492,7 @@ export function Home() {
         </Reveal>
       </section>
       <CtaBand />
+      <WelcomeSetupSheet />
     </>
   )
 }
