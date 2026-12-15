@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, ArrowRight, Banknote, CalendarDays, CalendarRange, CheckCircle2, Circle, Clock, HandCoins, Plus, ShieldCheck, Truck, Users } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Banknote, CalendarDays, CalendarRange, CheckCircle2, Circle, Clock, HandCoins, ImageDown, Plus, ShieldCheck, Truck, Users } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, Coverage, CoverageLegend, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Stat, StatusBadge, cn, fmt, formatMoney, useLoading, useToast } from '../components/ui'
+import { UpdateGraphicModal } from '../components/UpdateGraphicModal'
 import { Link, navigate } from '../lib/router'
 import { useStore, type Store } from '../lib/store'
 import { addDays, fmtDate, todayIso, type FundingTrackingMode } from '../lib/data'
@@ -60,6 +61,7 @@ export function Overview() {
   const submittedForReview = st.org.verification === 'in_review' && Boolean(vp?.submittedAt) && hasBank && hasEndorsement
 
   const [verifyModal, setVerifyModal] = useState(false)
+  const [graphicOpen, setGraphicOpen] = useState(false)
   const [goalAlertDismissed, setGoalAlertDismissed] = useState(() =>
     typeof sessionStorage !== 'undefined' && sessionStorage.getItem('iftarlink_goal_alert_dismissed') === '1',
   )
@@ -390,7 +392,7 @@ export function Overview() {
   return (
     <div>
       <PageHeader title={greeting} desc={`Here is where ${prog.name} stands today, ${fmtDate(currentDay, { weekday: 'long', day: 'numeric', month: 'long' })}.`}
-        actions={<><Button variant="secondary" to="/app/contributions">Record contribution</Button><Button to="/app/events/new">New iftar event</Button></>} />
+        actions={<><Button variant="secondary" onClick={() => setGraphicOpen(true)}><ImageDown size={15} />Update graphic</Button><Button variant="secondary" to="/app/contributions">Record contribution</Button><Button to="/app/events/new">New iftar event</Button></>} />
       {verifyBanner}
       {missingFundingGoal && (
         <div className="mb-6">
@@ -601,6 +603,7 @@ export function Overview() {
       {verifyChecklistModal}
       {fundingGoalModalEl}
       {quickLogModalEl}
+      <UpdateGraphicModal open={graphicOpen} onClose={() => setGraphicOpen(false)} initialScope="programme" />
     </div>
   )
 }

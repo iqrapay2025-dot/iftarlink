@@ -1,6 +1,7 @@
 import { useMemo, useState, type ChangeEvent } from 'react'
-import { Check, ChevronLeft, ChevronRight, Copy, ExternalLink, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2, Upload } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, ExternalLink, ImageDown, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2, Upload } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, fmt, formatMoney, useLoading, useToast } from '../components/ui'
+import { UpdateGraphicModal } from '../components/UpdateGraphicModal'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { uploadOrgAsset } from '../lib/api'
@@ -374,7 +375,7 @@ export function ShareBox({ event }: { event: IftarEvent }) {
 export function EventDetail({ id }: { id: string }) {
   const st = useStore(); const toast = useToast()
   const e = st.events.find((x) => x.id === id)
-  const [tab, setTab] = useState('overview'); const [modal, setModal] = useState<'edit' | 'dup' | null>(null); const [unpub, setUnpub] = useState(false)
+  const [tab, setTab] = useState('overview'); const [modal, setModal] = useState<'edit' | 'dup' | null>(null); const [unpub, setUnpub] = useState(false); const [graphicOpen, setGraphicOpen] = useState(false)
   const [logRec, setLogRec] = useState({ open: false, amount: '', method: 'bank' as 'bank' | 'cash', who: '', note: '', err: '' })
   if (!e) return <Card><EmptyState title="Event not found" desc="It may have been removed." action={<Button to="/app/events">Back to events</Button>} /></Card>
   const s = st.eventSummary(e.id), v = st.eventVolunteers(e.id), fund = st.eventFundingSummary(e.id)
@@ -387,7 +388,7 @@ export function EventDetail({ id }: { id: string }) {
       <PageHeader back={{ to: '/app/events', label: 'Events' }}
         title={<span className="flex flex-wrap items-center gap-3">{e.name}<StatusBadge status={e.status} label={e.status === 'published' ? 'Public' : e.status === 'draft' ? 'Private draft' : 'Completed'} /></span>}
         desc={`${fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · ${e.time} · ${e.venue}`}
-        actions={<><Button variant="secondary" onClick={() => setModal('dup')}><Copy size={15} />Duplicate</Button><Button variant="secondary" onClick={() => setModal('edit')}><Pencil size={15} />Edit</Button>
+        actions={<><Button variant="secondary" onClick={() => setGraphicOpen(true)}><ImageDown size={15} />Update graphic</Button><Button variant="secondary" onClick={() => setModal('dup')}><Copy size={15} />Duplicate</Button><Button variant="secondary" onClick={() => setModal('edit')}><Pencil size={15} />Edit</Button>
           {e.status === 'published' ? <Button variant="secondary" onClick={() => setUnpub(true)}><EyeOff size={15} />Make private</Button> : e.status === 'draft' ? <Button onClick={() => { st.updateEvent(e.id, { status: 'published' }); toast('Event published. Share the link from the Public page tab.') }}><Globe size={15} />Publish</Button> : null}</>} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'overview', label: 'Overview' }, { value: 'requirements', label: 'Requirements', count: s.items.length }, { value: 'pledges', label: 'Pledges & receipts', count: pledgesN }, { value: 'volunteers', label: 'Volunteers' }, { value: 'logistics', label: 'Logistics', count: tasks.length }, { value: 'public', label: 'Public page' }]} />
       {tab === 'overview' && (
@@ -480,7 +481,10 @@ export function EventDetail({ id }: { id: string }) {
               {['Organisation name, location and official contacts', 'Date, time, venue and deadline', 'Items needed, with outstanding quantities and overall progress', 'Monetary donation goal and live progress bar (when set)', 'Volunteer roles that still need people', 'Safety guidance on verifying payment details'].map((t) => <li key={t} className="flex gap-2"><Badge tone="green">Public</Badge>{t}</li>)}
               {['Names, phone numbers or amounts of contributors', 'Volunteer contact lists', 'Internal notes and financial records'].map((t) => <li key={t} className="flex gap-2"><Badge>Never shown</Badge>{t}</li>)}
             </ul>
-            <Button className="mt-5" variant="secondary" to={`/e/${e.id}?preview=1`}><ExternalLink size={15} />Preview public page</Button>
+            <div className="mt-5 flex flex-wrap gap-2.5">
+              <Button variant="secondary" to={`/e/${e.id}?preview=1`}><ExternalLink size={15} />Preview public page</Button>
+              <Button variant="secondary" onClick={() => setGraphicOpen(true)}><ImageDown size={15} />Update graphic</Button>
+            </div>
           </Card>
         </div>
       )}
@@ -546,6 +550,7 @@ export function EventDetail({ id }: { id: string }) {
           <Input value={logRec.note} placeholder="Optional receipt note" onChange={(ev) => setLogRec((prev) => ({ ...prev, note: ev.target.value }))} />
         </Field>
       </Modal>
+      <UpdateGraphicModal open={graphicOpen} onClose={() => setGraphicOpen(false)} initialScope={e.id} />
     </div>
   )
 }
