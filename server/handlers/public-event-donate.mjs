@@ -1,6 +1,7 @@
 import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
 import { sendFinancialNotificationEmail } from '../email.mjs'
 import { computeFundingSummary } from '../fundingSummary.mjs'
+import { sendPushToOrg } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
@@ -21,7 +22,7 @@ export default async function handler(req, res) {
     const method = b.method === 'cash' ? 'cash' : 'bank'
     const anonymous = Boolean(b.anonymous)
     const rawName = String(b.who || '').trim()
-    const who = anonymous || !rawName ? 'Anonymous contributor' : rawName
+    const who = rawName || 'Anonymous contributor'
     const phone = String(b.phone || '').trim()
     const email = String(b.email || '').trim()
     const ref = String(b.ref || '').trim().slice(0, 80)
@@ -99,6 +100,14 @@ export default async function handler(req, res) {
       donorName: who,
       note: notes,
       appUrl: getOrigin(req),
+    })
+
+    await sendPushToOrg(evRow.organisation_id, {
+      prefKey: 'pledge',
+      title: `New donation logged · ${evRow.name}`,
+      body: `${org?.currency || 'NGN'} ${amount.toLocaleString()} awaiting your confirmation`,
+      url: '/app/contributions?tab=money',
+      tag: `donate-${inserted.id}`,
     })
 
     return res.status(201).json({ id: inserted.id, funding })

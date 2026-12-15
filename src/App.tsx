@@ -78,13 +78,14 @@ function AuthGuard({ children }: { children: JSX.Element }) {
   return children
 }
 
-function GuestOnly({ children }: { children: JSX.Element }) {
-  const { authReady, currentUser } = useStore()
+function GuestOnly({ children, preferOnboarding = false }: { children: JSX.Element; preferOnboarding?: boolean }) {
+  const { authReady, currentUser, orgId } = useStore()
+  const target = preferOnboarding && !orgId ? '/onboarding' : '/app'
   useEffect(() => {
     if (isSupabaseEnabled && authReady && currentUser) {
-      navigate('/app', { replace: true })
+      navigate(target, { replace: true })
     }
-  }, [authReady, currentUser])
+  }, [authReady, currentUser, target])
   if (isSupabaseEnabled && authReady && currentUser) return <BrandLoader fullScreen />
   return children
 }
@@ -123,7 +124,7 @@ function Routes({ path }: { path: string }) {
   const site: Record<string, JSX.Element> = { '/': <Home />, '/explore': <ExplorePage />, '/features': <FeaturesPage />, '/how-it-works': <HowItWorksPage />, '/organisations': <OrganisationsPage />, '/plans': <PlansPage />, '/trust': <TrustPage />, '/terms': <TermsPage />, '/contact': <ContactPage /> }
   if (site[shownPath]) return <SiteLayout path={path}><div key={shownPath} className={pageAnim}>{site[shownPath]}</div></SiteLayout>
   if (shownPath === '/signin') return wrap(<GuestOnly><SignIn /></GuestOnly>)
-  if (shownPath === '/signup') return wrap(<GuestOnly><SignUp /></GuestOnly>)
+  if (shownPath === '/signup') return wrap(<GuestOnly preferOnboarding><SignUp /></GuestOnly>)
   if (shownPath === '/reset-password') return wrap(<ResetPassword />)
   if (shownPath === '/onboarding') return wrap(<AuthGuard><Onboarding /></AuthGuard>)
   if (shownPath === '/admin') return wrap(<AdminPage />)

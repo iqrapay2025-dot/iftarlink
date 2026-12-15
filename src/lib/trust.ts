@@ -6,6 +6,9 @@ export interface VerificationProof {
   regRef: string
   mapsUrl: string
   proofDoc: string
+  state?: string
+  lat?: number
+  lng?: number
   submittedAt?: string
 }
 

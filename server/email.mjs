@@ -591,3 +591,50 @@ export async function sendContactFormEmail({ name, org, email, message, appUrl }
     text: `New IftarLink Contact Inquiry\n- Name: ${name}\n- Organisation: ${org || 'N/A'}\n- Email: ${email}\n\nMessage:\n${message}`,
   })
 }
+
+export async function sendAdminOrgNotificationEmail({ kind, orgName, city, state, country, email, phone, bankSummary, appUrl }) {
+  const adminList = String(process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim())
+    .filter(isValidEmail)
+  const fallback = String(process.env.SUPPORT_EMAIL || 'iftarlink@gmail.com').trim()
+  const recipients = adminList.length ? adminList : isValidEmail(fallback) ? [fallback] : []
+  if (!recipients.length) return { sent: false, reason: 'no_admin_email' }
+
+  const isSubmission = kind === 'verification_submitted'
+  const org = orgName || 'A mosque / organisation'
+  const location = [city, state && state !== city ? state : '', country].filter(Boolean).join(', ')
+  const link = appUrl ? `${String(appUrl).replace(/\/+$/, '')}/admin` : ''
+
+  return sendBrevoEmail({
+    to: recipients.map((addr) => ({ email: addr, name: 'IftarLink Admin' })),
+    subject: isSubmission
+      ? `Review ready: ${org} submitted verification on IftarLink`
+      : `New organisation registered: ${org}`,
+    html: emailLayout({
+      badge: isSubmission ? 'Verification Ready' : 'New Registration',
+      title: isSubmission ? `${org} submitted for review` : `${org} joined IftarLink`,
+      preheader: isSubmission
+        ? `${org} submitted verification details and awaits Admin approval.`
+        : `${org} completed registration on IftarLink.`,
+      appUrl,
+      footerNote: 'Approve verified mosques in /admin so they appear publicly on /explore.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;color:#4b5a52;">
+          ${isSubmission
+            ? `<strong style="color:#0d1f19;">${esc(org)}</strong> has submitted their bank & leadership endorsement details and is waiting for Admin verification.`
+            : `<strong style="color:#0d1f19;">${esc(org)}</strong> just finished setting up their workspace on IftarLink.`}
+        </p>
+        ${detailTable([
+          ['Organisation', org],
+          ['Location', location || 'Not set yet'],
+          ['Official email', email || '—'],
+          ['Phone', phone || '—'],
+          ...(bankSummary ? [['Receiving account', bankSummary]] : []),
+        ])}
+        ${ctaButton('Review in Admin Panel', link)}
+      `,
+    }),
+    text: `${isSubmission ? 'Verification submitted for review' : 'New organisation registered'}: ${org}\nLocation: ${location || 'N/A'}\nEmail: ${email || 'N/A'}\nPhone: ${phone || 'N/A'}${link ? `\nAdmin panel: ${link}` : ''}`,
+  })
+}

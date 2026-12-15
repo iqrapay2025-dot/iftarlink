@@ -1,17 +1,38 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { ArrowRight, BadgeCheck, Check, Circle, Copy, Download, ExternalLink, HeartHandshake, LocateFixed, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
+import { ArrowRight, BadgeCheck, Bell, Check, Circle, Copy, Download, ExternalLink, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
+import { AddressAutocomplete } from '../components/AddressAutocomplete'
 import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
 import { resolvePrivateAssetUrl, syncApi, uploadOrgAsset } from '../lib/api'
 import { MODULES, fmtDate } from '../lib/data'
-import { checkAccountNameMatch, mapsPinFromCoords, safeHttpUrl } from '../lib/trust'
+import { geocodeAddressOnce, NIGERIAN_STATES, normalizeNigerianState, parseCoordsFromMapsUrl } from '../lib/locations'
+import { disablePushNotifications, enablePushNotifications, getCurrentPushSubscription, isIosSafariWithoutStandalone, isPushSupported, sendTestPushNotification } from '../lib/push'
+import { checkAccountNameMatch } from '../lib/trust'
 
 function Profile() {
   const st = useStore(); const toast = useToast()
   const dirtyRef = useRef(false)
-  const [f, setF] = useState({ name: st.org.name, address: st.org.address, mapsUrl: st.org.verificationProof?.mapsUrl || '', phone: st.org.phone, email: st.org.email, country: st.org.country, timezone: st.org.timezone, currency: st.org.currency, locale: st.org.locale, logoUrl: st.org.logoUrl || '', flyerUrl: st.org.flyerUrl || '', about: '', showAddress: true, showPhone: true })
+  const [f, setF] = useState({
+    name: st.org.name,
+    address: st.org.address,
+    city: st.org.city || '',
+    state: st.org.verificationProof?.state || normalizeNigerianState(st.org.city) || '',
+    lat: st.org.verificationProof?.lat,
+    lng: st.org.verificationProof?.lng,
+    mapsUrl: st.org.verificationProof?.mapsUrl || '',
+    phone: st.org.phone,
+    email: st.org.email,
+    country: st.org.country,
+    timezone: st.org.timezone,
+    currency: st.org.currency,
+    locale: st.org.locale,
+    logoUrl: st.org.logoUrl || '',
+    flyerUrl: st.org.flyerUrl || '',
+    about: '',
+    showAddress: true,
+    showPhone: true,
+  })
   const [bank, setBank] = useState({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
-  const [pinning, setPinning] = useState(false)
   const [err, setErr] = useState<Record<string, string>>({})
   useEffect(() => {
     if (dirtyRef.current) return
@@ -19,6 +40,10 @@ function Profile() {
       ...prev,
       name: st.org.name,
       address: st.org.address,
+      city: st.org.city || '',
+      state: st.org.verificationProof?.state || normalizeNigerianState(st.org.city) || '',
+      lat: st.org.verificationProof?.lat,
+      lng: st.org.verificationProof?.lng,
       mapsUrl: st.org.verificationProof?.mapsUrl || '',
       phone: st.org.phone,
       email: st.org.email,
@@ -32,28 +57,8 @@ function Profile() {
     setBank({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
   }, [st.org])
   const mark = () => { dirtyRef.current = true }
-  const pinLocation = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast('Your browser does not support GPS location — paste a Google Maps link instead', 'error')
-      return
-    }
-    setPinning(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setPinning(false)
-        mark()
-        setF((prev) => ({ ...prev, mapsUrl: mapsPinFromCoords(pos.coords.latitude, pos.coords.longitude) }))
-        toast('Current location pinned — click Save changes to keep it')
-      },
-      () => {
-        setPinning(false)
-        toast('Location permission was not granted — you can paste a Google Maps link manually', 'error')
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    )
-  }
   const nameMatch = checkAccountNameMatch(f.name, bank.name)
-  const save = () => {
+  const save = async () => {
     const n: Record<string, string> = {}
     if (!f.name.trim()) n.name = 'Organisation name is required'
     if (!/^\S+@\S+\.\S+$/.test(f.email)) n.email = 'Enter a valid email address'
@@ -61,13 +66,46 @@ function Profile() {
     if (!bank.number.trim()) n.bankNumber = 'Enter the receiving account number'
     if (!bank.name.trim()) n.bankAccountName = 'Enter the organisation account name'
     setErr(n); if (Object.keys(n).length) return toast('Please fix the highlighted fields', 'error')
+
+    let nextLat = f.lat
+    let nextLng = f.lng
+    let nextMaps = f.mapsUrl.trim()
+    if ((nextLat === undefined || nextLng === undefined) && nextMaps) {
+      const parsed = parseCoordsFromMapsUrl(nextMaps)
+      if (parsed) { nextLat = parsed.lat; nextLng = parsed.lng }
+    }
+    const cityVal = f.city.trim() || f.state || st.org.city || ''
+    if ((nextLat === undefined || nextLng === undefined) && (f.address.trim() || cityVal)) {
+      const hit = await geocodeAddressOnce(f.address, [cityVal, f.state].filter(Boolean).join(', '), f.country).catch(() => null)
+      if (hit) {
+        nextLat = hit.lat
+        nextLng = hit.lng
+        if (!nextMaps) nextMaps = hit.mapsUrl
+      }
+    }
+
     const numberChanged = bank.number.trim() && bank.number.trim() !== st.org.bank.number.trim()
     const resetVerify = st.org.verification === 'verified' && Boolean(numberChanged)
     dirtyRef.current = false
     st.updateOrg({
-      name: f.name, address: f.address, phone: f.phone, email: f.email, country: f.country, timezone: f.timezone, currency: f.currency, locale: f.locale, logoUrl: f.logoUrl, flyerUrl: f.flyerUrl,
+      name: f.name,
+      address: f.address,
+      city: cityVal,
+      phone: f.phone,
+      email: f.email,
+      country: f.country,
+      timezone: f.timezone,
+      currency: f.currency,
+      locale: f.locale,
+      logoUrl: f.logoUrl,
+      flyerUrl: f.flyerUrl,
       bank: { bank: bank.bank.trim(), name: bank.name.trim(), number: bank.number.trim() },
-      verificationProof: { ...st.org.verificationProof, mapsUrl: f.mapsUrl.trim() },
+      verificationProof: {
+        ...st.org.verificationProof,
+        state: f.country === 'Nigeria' ? (f.state || normalizeNigerianState(cityVal)) : '',
+        mapsUrl: nextMaps,
+        ...(typeof nextLat === 'number' && typeof nextLng === 'number' ? { lat: nextLat, lng: nextLng } : {}),
+      },
       ...(resetVerify ? { verification: 'in_review' as const } : {}),
     })
     toast(resetVerify ? 'Saved — verification reset to In Review because account number changed' : 'Organisation profile, flyer & bank details saved')
@@ -115,25 +153,73 @@ function Profile() {
             </div>
             <Field label="Organisation name" required error={err.name}><Input value={f.name} invalid={!!err.name} onChange={(e) => { mark(); setF({ ...f, name: e.target.value }) }} /></Field>
             <Field label="About" hint="Two or three sentences for first-time visitors."><Textarea value={f.about} onChange={(e) => { mark(); setF({ ...f, about: e.target.value }) }} /></Field>
-            <Field label="Address" hint="Shown on public pages if enabled."><Input value={f.address} onChange={(e) => { mark(); setF({ ...f, address: e.target.value }) }} /></Field>
-            <Field label="Google Maps pin (for Directions)" hint="Optional. Even without a pin, we build a Directions link from your address.">
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Input
-                  value={f.mapsUrl}
-                  onChange={(e) => { mark(); setF({ ...f, mapsUrl: e.target.value }) }}
-                  placeholder="https://maps.app.goo.gl/... or click Pin my current location"
-                  className="flex-1 min-w-0"
-                />
-                <Button type="button" variant="secondary" size="sm" loading={pinning} onClick={pinLocation} className="shrink-0">
-                  <LocateFixed size={14} />Pin my current location
-                </Button>
-              </div>
-              {safeHttpUrl(f.mapsUrl) && (
-                <a href={safeHttpUrl(f.mapsUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-pine-700 hover:underline mt-1.5">
-                  <ExternalLink size={12} />Preview pinned location in Google Maps
-                </a>
+            <div className="grid sm:grid-cols-2 gap-4">
+              {f.country === 'Nigeria' && (
+                <Field label="State">
+                  <Select
+                    value={f.state}
+                    onChange={(e) => {
+                      mark()
+                      const nextState = e.target.value
+                      setF((prev) => ({
+                        ...prev,
+                        state: nextState,
+                        city: prev.city || nextState,
+                        lat: undefined,
+                        lng: undefined,
+                      }))
+                    }}
+                  >
+                    <option value="">Select state…</option>
+                    {NIGERIAN_STATES.map((ns) => (
+                      <option key={ns.name} value={ns.name}>{ns.name}</option>
+                    ))}
+                  </Select>
+                </Field>
               )}
-            </Field>
+              <Field label="City or area" className={f.country !== 'Nigeria' ? 'sm:col-span-2' : ''}>
+                <Input
+                  value={f.city}
+                  onChange={(e) => {
+                    mark()
+                    setF((prev) => ({ ...prev, city: e.target.value, lat: undefined, lng: undefined }))
+                  }}
+                  placeholder={f.country === 'Nigeria' ? 'e.g. Wuse II, Surulere, Ikeja' : 'City or town'}
+                />
+              </Field>
+            </div>
+            <AddressAutocomplete
+              address={f.address}
+              country={f.country}
+              mapsUrl={f.mapsUrl}
+              hint="Shown on public pages if enabled. Picking a suggestion automatically saves your location for Near Me discovery."
+              onChangeAddress={(v) => {
+                mark()
+                setF((prev) => ({ ...prev, address: v, lat: undefined, lng: undefined }))
+              }}
+              onPickSuggestion={(sug) => {
+                mark()
+                const matchedState = normalizeNigerianState(sug.state || sug.city)
+                setF((prev) => ({
+                  ...prev,
+                  address: sug.address || prev.address,
+                  city: sug.city || prev.city,
+                  state: prev.country === 'Nigeria' ? (matchedState || prev.state) : prev.state,
+                  lat: sug.lat,
+                  lng: sug.lng,
+                  mapsUrl: sug.mapsUrl,
+                }))
+              }}
+              onChangeMapsUrl={(url) => {
+                mark()
+                const parsed = parseCoordsFromMapsUrl(url)
+                setF((prev) => ({ ...prev, mapsUrl: url, lat: parsed?.lat, lng: parsed?.lng }))
+              }}
+              onPinCoords={(lat, lng, url) => {
+                mark()
+                setF((prev) => ({ ...prev, lat, lng, mapsUrl: url }))
+              }}
+            />
           </div></Card>
         <Card><CardHeader title="Official contact details" desc="Contributors are told to verify any payment details with these official contacts." />
           <div className="grid sm:grid-cols-2 gap-4">
@@ -395,17 +481,131 @@ function Notifications() {
   const toast = useToast()
   const defaults = { pledge: true, volunteer: true, late: true, change: true, digest: false }
   const [s, setS] = useState({ ...defaults, ...(st.org.notifPrefs || {}) })
+  const [pushSupported] = useState(() => isPushSupported())
+  const [iosNeedsInstall] = useState(() => isIosSafariWithoutStandalone())
+  const [pushEnabled, setPushEnabled] = useState(false)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [testingPush, setTestingPush] = useState(false)
+  const [pushFeedback, setPushFeedback] = useState<{ tone: 'info' | 'success' | 'error' | 'warn'; text: string } | null>(null)
+
   useEffect(() => {
     setS({ ...defaults, ...(st.org.notifPrefs || {}) })
   }, [st.org.notifPrefs])
+
+  useEffect(() => {
+    let active = true
+    if (!pushSupported) return
+    void getCurrentPushSubscription().then((sub) => {
+      if (active) setPushEnabled(Boolean(sub && typeof Notification !== 'undefined' && Notification.permission === 'granted'))
+    })
+    return () => { active = false }
+  }, [pushSupported])
+
   const set = (k: keyof typeof s) => (v: boolean) => {
     const next = { ...s, [k]: v }
     setS(next)
     st.updateOrg({ notifPrefs: next })
     toast('Notification preference saved')
   }
+
+  const togglePush = async (wantOn: boolean) => {
+    setPushBusy(true)
+    setPushFeedback(null)
+    try {
+      if (wantOn) {
+        const res = await enablePushNotifications()
+        if (res.ok) {
+          setPushEnabled(true)
+          setPushFeedback({ tone: 'success', text: 'Push notifications are enabled on this device.' })
+          toast('Push notifications enabled on this device')
+        } else {
+          setPushEnabled(false)
+          setPushFeedback({
+            tone: res.blocked ? 'error' : 'warn',
+            text: res.error || 'Could not enable push notifications on this device.',
+          })
+          toast(res.error || 'Could not enable push notifications', 'error')
+        }
+      } else {
+        await disablePushNotifications()
+        setPushEnabled(false)
+        setPushFeedback({ tone: 'info', text: 'Push notifications turned off for this device.' })
+        toast('Push notifications turned off for this device')
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not update push setting'
+      setPushFeedback({ tone: 'error', text: msg })
+      toast(msg, 'error')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  const runPushTest = async () => {
+    setTestingPush(true)
+    setPushFeedback(null)
+    try {
+      const res = await sendTestPushNotification()
+      setPushFeedback({
+        tone: 'success',
+        text: `Test notification sent (${res.sent} device${res.sent === 1 ? '' : 's'}). Check your system notification tray.`,
+      })
+      toast('Test notification sent')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Test push failed'
+      setPushFeedback({ tone: 'error', text: msg })
+      toast(msg, 'error')
+    } finally {
+      setTestingPush(false)
+    }
+  }
+
   return (
     <div className="max-w-2xl space-y-6">
+      <Card>
+        <CardHeader
+          title="Push notifications on this device"
+          desc="Instant alerts on your phone or desktop when a new pledge, transfer, volunteer sign-up, or verification update arrives."
+        />
+        <div className="space-y-4">
+          {iosNeedsInstall ? (
+            <Alert tone="info" title="iPhone & iPad requirement">
+              On Safari, tap <b>Share → Add to Home Screen</b> and open IftarLink from your Home Screen before turning on push notifications.
+            </Alert>
+          ) : !pushSupported ? (
+            <Alert tone="warn" title="Not supported in this browser">
+              Your current browser does not support Web Push notifications. Try Chrome, Edge, Firefox, or Safari (via Add to Home Screen).
+            </Alert>
+          ) : (
+            <>
+              <div className={cn(pushBusy && 'opacity-70 pointer-events-none')}>
+                <Toggle
+                  checked={pushEnabled}
+                  onChange={(v) => { void togglePush(v) }}
+                  label="Enable push notifications on this device"
+                  desc="Uses your browser permission only when you switch it on. Automatically turned off when you sign out."
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={testingPush}
+                  disabled={!pushEnabled || pushBusy}
+                  onClick={() => { void runPushTest() }}
+                >
+                  <Bell size={14} />Send test notification
+                </Button>
+                {!pushEnabled && (
+                  <span className="text-xs text-muted">Turn on the switch above first, then send a quick test.</span>
+                )}
+              </div>
+            </>
+          )}
+          {pushFeedback && <Alert tone={pushFeedback.tone}>{pushFeedback.text}</Alert>}
+        </div>
+      </Card>
       <Card><CardHeader title="Email notifications" desc="Sent via Brevo to your official organisation email when pledges, volunteers, or team invites occur." />
         <div className="space-y-5 divide-y divide-sand-200 [&>*:not(:first-child)]:pt-5">
           <Toggle checked={s.pledge} onChange={set('pledge')} label="New pledges" desc="When someone pledges food or supplies on a public page." />
@@ -484,6 +684,7 @@ function Verification() {
     }
     setEvErr('')
     const proofPayload = {
+      ...st.org.verificationProof,
       ...evForm,
       imamName: evForm.imamName.trim(),
       imamPhone: evForm.imamPhone.trim(),
@@ -500,6 +701,7 @@ function Verification() {
       ...(flyerUrl !== st.org.flyerUrl ? { flyerUrl } : {}),
     })
     setEditingProof(false)
+    const bankSummary = [bank.bank || st.org.bank.bank, bank.name || st.org.bank.name, bank.number || st.org.bank.number].filter(Boolean).join(' · ')
     if (proofPayload.treasurerEmail) {
       void syncApi('/api/verification-endorsement', 'POST', {
         treasurerEmail: proofPayload.treasurerEmail,
@@ -508,10 +710,20 @@ function Verification() {
         imamName: proofPayload.imamName,
         imamPhone: proofPayload.imamPhone,
         regRef: proofPayload.regRef,
-        bankSummary: [bank.bank || st.org.bank.bank, bank.name || st.org.bank.name, bank.number || st.org.bank.number].filter(Boolean).join(' · '),
+        bankSummary,
         appUrl: typeof window !== 'undefined' ? window.location.origin : '',
       })
     }
+    void syncApi('/api/admin-notify', 'POST', {
+      kind: 'verification_submitted',
+      orgName: st.org.name,
+      city: st.org.city,
+      state: proofPayload.state,
+      country: st.org.country,
+      email: st.org.email,
+      phone: st.org.phone,
+      bankSummary,
+    })
     toast(
       proofPayload.treasurerEmail
         ? 'Verification proof submitted — endorsement alert emailed to your second officer'

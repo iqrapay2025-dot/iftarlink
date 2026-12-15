@@ -57,6 +57,7 @@ export function Overview() {
   const hasFlyer = Boolean(st.org.flyerUrl || Object.values(st.org.eventFlyers || {}).some(Boolean))
   const hasLetterhead = Boolean(vp?.proofDoc)
   const needsVerification = st.org.verification !== 'verified'
+  const submittedForReview = st.org.verification === 'in_review' && Boolean(vp?.submittedAt) && hasBank && hasEndorsement
 
   const [verifyModal, setVerifyModal] = useState(false)
   const [goalAlertDismissed, setGoalAlertDismissed] = useState(() =>
@@ -126,15 +127,25 @@ export function Overview() {
     <div className="mb-6">
       <Alert
         tone="info"
-        title={st.org.verification === 'in_review' ? 'Complete your verification checklist before approval' : 'Verify your organisation to accept donations safely'}
+        title={
+          submittedForReview
+            ? 'Your verification submission is in review'
+            : st.org.verification === 'in_review'
+              ? 'Complete your verification checklist before approval'
+              : 'Verify your organisation to accept donations safely'
+        }
         action={
           <>
             <Button size="sm" variant="secondary" onClick={() => setVerifyModal(true)}>View checklist</Button>
-            <Button size="sm" onClick={goVerify}>Go to Verification</Button>
+            <Button size="sm" onClick={goVerify}>{submittedForReview ? 'View submission' : 'Go to Verification'}</Button>
           </>
         }
       >
-        Before IftarLink approves your submission, make sure you add your receiving bank account, leadership endorsement details, and donation flyer (letterhead is optional).
+        {submittedForReview
+          ? hasFlyer
+            ? 'We have received your bank and leadership endorsement details and our team is reviewing your submission.'
+            : 'We have received your verification details and our team is reviewing your submission. Adding an official donation flyer helps speed up approval.'
+          : 'Before IftarLink approves your submission, make sure you add your receiving bank account, leadership endorsement details, and donation flyer (letterhead is optional).'}
       </Alert>
     </div>
   ) : null

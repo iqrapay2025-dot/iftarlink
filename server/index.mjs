@@ -2,10 +2,60 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
 import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
-import { isEmailConfigured, sendCommitteeInviteEmail, sendContactFormEmail, sendFinancialNotificationEmail, sendLeadershipEndorsementEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
+import { isEmailConfigured, sendAdminOrgNotificationEmail, sendCommitteeInviteEmail, sendContactFormEmail, sendFinancialNotificationEmail, sendLeadershipEndorsementEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
 import { computeFundingSummary } from './fundingSummary.mjs'
-import { getSupabaseAdmin } from './supabaseAdmin.mjs'
+import { deletePushSubscription, isPushConfigured, savePushSubscription, sendPushToAdmins, sendPushToCommunity, sendPushToOrg, sendPushToUser } from './push.mjs'
+import { getSupabaseAdmin, isSupabaseAdminConfigured } from './supabaseAdmin.mjs'
+import membersEmailHandler from './handlers/members.mjs'
+import contributionsEmailHandler from './handlers/contributions.mjs'
+import financialsEmailHandler from './handlers/financials.mjs'
+import volunteerSignupsEmailHandler from './handlers/volunteer-signups.mjs'
+import verificationEndorsementEmailHandler from './handlers/verification-endorsement.mjs'
+import adminNotifyEmailHandler from './handlers/admin-notify.mjs'
+import publicGeocodeHandler from './handlers/public-geocode.mjs'
+import pushPublicKeyHandler from './handlers/push-public-key.mjs'
+import pushSubscribeHandler from './handlers/push-subscribe.mjs'
+import pushUnsubscribeHandler from './handlers/push-unsubscribe.mjs'
+import pushTestHandler from './handlers/push-test.mjs'
+import pushCommunitySubscribeHandler from './handlers/push-community-subscribe.mjs'
+import pushCommunityUnsubscribeHandler from './handlers/push-community-unsubscribe.mjs'
+import pushAdminHandler from './handlers/push-admin.mjs'
 import { MODULES } from './seed.mjs'
+
+function extractCoordsFromVp(vp) {
+  const lat = Number(vp?.lat)
+  const lng = Number(vp?.lng)
+  if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) return { lat, lng }
+  const m = String(vp?.mapsUrl || '').match(/(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/)
+  if (m) {
+    const pLat = Number(m[1])
+    const pLng = Number(m[2])
+    if (Number.isFinite(pLat) && Number.isFinite(pLng)) return { lat: pLat, lng: pLng }
+  }
+  return { lat: null, lng: null }
+}
+
+const SUPABASE_EMAIL_HANDLERS = {
+  '/api/members': membersEmailHandler,
+  '/api/contributions': contributionsEmailHandler,
+  '/api/financials': financialsEmailHandler,
+  '/api/volunteer-signups': volunteerSignupsEmailHandler,
+  '/api/verification-endorsement': verificationEndorsementEmailHandler,
+  '/api/admin-notify': adminNotifyEmailHandler,
+}
+
+function runVercelHandler(handler, req, res) {
+  const adapterRes = {
+    status(code) {
+      return {
+        json(data) {
+          sendJson(res, code, data)
+        },
+      }
+    },
+  }
+  return handler(req, adapterRes)
+}
 
 if (process.env.IFTARLINK_SEED_DEMO === '1' || process.env.IFTARLINK_DB_PATH) {
   seedIfEmpty()
@@ -130,7 +180,85 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (pathname === '/api/health' && method === 'GET') {
-      return sendJson(res, 200, { ok: true, db: 'sqlite', emailConfigured: isEmailConfigured(), timestamp: new Date().toISOString() })
+      return sendJson(res, 200, { ok: true, db: 'sqlite', emailConfigured: isEmailConfigured(), pushConfigured: isPushConfigured(), timestamp: new Date().toISOString() })
+    }
+
+    if (pathname === '/api/public/geocode' && method === 'GET') {
+      return await runVercelHandler(publicGeocodeHandler, req, res)
+    }
+
+    if (pathname === '/api/push/public-key' && method === 'GET') {
+      return await runVercelHandler(pushPublicKeyHandler, req, res)
+    }
+
+    if (pathname === '/api/push/subscribe' && method === 'POST') {
+      if (isSupabaseAdminConfigured() && String(req.headers.authorization || '').startsWith('Bearer ') && !getSession(req)) {
+        return await runVercelHandler(pushSubscribeHandler, req, res)
+      }
+      const sess = getSession(req)
+      const uid = sess?.user_id || 'local_demo'
+      const oid = sess?.org_id || getDefaultOrgId()
+      if (!isPushConfigured()) return sendJson(res, 503, { error: 'Web push is not configured on this server yet' })
+      const b = await readJson(req)
+      await savePushSubscription({
+        userId: uid,
+        orgId: oid,
+        endpoint: b?.endpoint,
+        p256dh: b?.keys?.p256dh || b?.p256dh,
+        auth: b?.keys?.auth || b?.auth,
+        userAgent: req.headers['user-agent'] || '',
+      })
+      return sendJson(res, 201, { ok: true })
+    }
+
+    if (pathname === '/api/push/unsubscribe' && method === 'POST') {
+      if (isSupabaseAdminConfigured() && String(req.headers.authorization || '').startsWith('Bearer ') && !getSession(req)) {
+        return await runVercelHandler(pushUnsubscribeHandler, req, res)
+      }
+      const sess = getSession(req)
+      const b = await readJson(req)
+      if (!b?.endpoint) return sendJson(res, 400, { error: 'Subscription endpoint is required' })
+      await deletePushSubscription({ endpoint: b.endpoint, userId: sess?.user_id })
+      return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/push/test' && method === 'POST') {
+      if (isSupabaseAdminConfigured() && String(req.headers.authorization || '').startsWith('Bearer ') && !getSession(req)) {
+        return await runVercelHandler(pushTestHandler, req, res)
+      }
+      const sess = getSession(req)
+      const uid = sess?.user_id || 'local_demo'
+      const oid = sess?.org_id || getDefaultOrgId()
+      const b = await readJson(req).catch(() => ({}))
+      const result = await sendPushToUser({
+        userId: uid,
+        orgId: oid,
+        endpoint: typeof b?.endpoint === 'string' ? b.endpoint.trim() : undefined,
+        title: 'IftarLink test notification',
+        body: 'Push notifications are working for this device.',
+        url: '/app/settings?tab=notif',
+        tag: 'iftarlink-test',
+      })
+      if (result.attempted === 0) return sendJson(res, 400, { error: 'This device is not subscribed yet. Turn on the switch first.' })
+      if (result.sent === 0) return sendJson(res, 502, { error: result.errors?.[0] || 'Push delivery failed', ...result })
+      return sendJson(res, 200, { ok: true, ...result })
+    }
+
+    if (pathname === '/api/push/community/subscribe' && method === 'POST') {
+      return await runVercelHandler(pushCommunitySubscribeHandler, req, res)
+    }
+
+    if (pathname === '/api/push/community/unsubscribe' && method === 'POST') {
+      return await runVercelHandler(pushCommunityUnsubscribeHandler, req, res)
+    }
+
+    const adminPushMatch = method === 'POST' ? pathname.match(/^\/api\/push\/admin\/(subscribe|unsubscribe|test)$/) : null
+    if (adminPushMatch) {
+      if (!(await isPlatformAdmin(req))) {
+        return sendJson(res, 403, { error: 'Admin access required' })
+      }
+      req.query = { ...(req.query || {}), action: adminPushMatch[1] }
+      return await runVercelHandler(pushAdminHandler, req, res)
     }
 
     if (pathname === '/api/public/discover' && method === 'GET') {
@@ -160,7 +288,7 @@ const server = http.createServer(async (req, res) => {
           sb.from('organisations').select('id, name, address, city, country, timezone, currency, verification_status, bank_details'),
           sb.from('iftar_events').select('id, organisation_id, programme_id, name, day_number, event_date, serve_time, venue, expected_guests, status').in('status', ['published', 'completed']),
           sb.from('food_requirements').select('id, event_id, item, required_qty, unit'),
-          sb.from('contributions').select('event_id, requirement_id, kind, pledged_qty, received_qty, amount_ngn, status'),
+          sb.from('contributions').select('organisation_id, event_id, requirement_id, kind, pledged_qty, received_qty, amount_ngn, status'),
         ])
         if (orgs && events) {
           const orgMap = new Map(orgs.map((o) => [o.id, o]))
@@ -219,35 +347,37 @@ const server = http.createServer(async (req, res) => {
             const itemsCount = itemSums.length
             const flyerUrl = String(bd.eventFlyers?.[ev.id] || bd.flyerUrl || '')
 
-            if (ev.status === 'published') {
-              iftars.push({
-                eventId: ev.id,
-                eventName: ev.name,
-                day: ev.day_number,
-                date: ev.event_date,
-                time: ev.serve_time,
-                venue: ev.venue,
-                address: org.address || '',
-                city,
-                country: org.country || 'Nigeria',
-                expected: ev.expected_guests,
-                orgName: org.name,
-                logoUrl: bd.logoUrl || '',
-                verification: org.verification_status || 'in_review',
-                mapsUrl: safeUrl(vp.mapsUrl),
-                isToday,
-                todayIso: today,
-                hasOpenNeeds: topItems.length > 0 || Number(evFund[ev.id]?.target || 0) > 0,
-              })
-            }
-
             if (org.verification_status === 'verified') {
+              if (ev.status === 'published') {
+                iftars.push({
+                  eventId: ev.id,
+                  eventName: ev.name,
+                  day: ev.day_number,
+                  date: ev.event_date,
+                  time: ev.serve_time,
+                  venue: ev.venue,
+                  address: org.address || '',
+                  city,
+                  country: org.country || 'Nigeria',
+                  expected: ev.expected_guests,
+                  orgName: org.name,
+                  logoUrl: bd.logoUrl || '',
+                  verification: org.verification_status || 'in_review',
+                  mapsUrl: safeUrl(vp.mapsUrl),
+                  state: String(vp.state || '').trim(),
+                  ...extractCoordsFromVp(vp),
+                  isToday,
+                  todayIso: today,
+                  hasOpenNeeds: topItems.length > 0 || Number(evFund[ev.id]?.target || 0) > 0,
+                })
+              }
+
               let cfg = evFund[ev.id]
               let fRows = finByEventId.get(ev.id) || []
               if ((!cfg || !(Number(cfg.target) > 0)) && progFund[ev.programme_id] && Number(progFund[ev.programme_id].target) > 0) {
                 cfg = progFund[ev.programme_id]
                 const pEvIds = new Set((allEvsByOrg.get(org.id) || []).filter((pe) => pe.programme_id === ev.programme_id).map((pe) => pe.id))
-                fRows = (contribs || []).filter((c) => c.kind === 'financial' && (!c.event_id || pEvIds.has(c.event_id)))
+                fRows = (contribs || []).filter((c) => c.kind === 'financial' && c.organisation_id === org.id && (!c.event_id || pEvIds.has(c.event_id)))
               }
               const funding = computeFundingSummary(cfg, fRows)
               const moneyDone = funding.target > 0 ? funding.stillNeeded <= 0 : false
@@ -265,7 +395,10 @@ const server = http.createServer(async (req, res) => {
                 venue: ev.venue,
                 orgName: org.name,
                 city,
+                state: String(vp.state || '').trim(),
                 country: org.country || 'Nigeria',
+                mapsUrl: safeUrl(vp.mapsUrl),
+                ...extractCoordsFromVp(vp),
                 currency: org.currency || 'NGN',
                 logoUrl: bd.logoUrl || '',
                 flyerUrl,
@@ -340,29 +473,31 @@ const server = http.createServer(async (req, res) => {
         const itemsCount = itemSums.length
         const flyerUrl = String(bd.eventFlyers?.[ev.id] || bd.flyerUrl || '')
 
-        if (ev.status === 'published') {
-          iftars.push({
-            eventId: ev.id,
-            eventName: ev.name,
-            day: ev.day,
-            date: ev.date,
-            time: ev.time,
-            venue: ev.venue,
-            address: org.address || '',
-            city,
-            country: org.country || 'Nigeria',
-            expected: ev.expected,
-            orgName: org.name,
-            logoUrl: bd.logoUrl || '',
-            verification: org.verification || 'in_review',
-            mapsUrl: safeUrl(vp.mapsUrl),
-            isToday,
-            todayIso: today,
-            hasOpenNeeds: topItems.length > 0 || Number(evFund[ev.id]?.target || 0) > 0,
-          })
-        }
-
         if (org.verification === 'verified') {
+          if (ev.status === 'published') {
+            iftars.push({
+              eventId: ev.id,
+              eventName: ev.name,
+              day: ev.day,
+              date: ev.date,
+              time: ev.time,
+              venue: ev.venue,
+              address: org.address || '',
+              city,
+              country: org.country || 'Nigeria',
+              expected: ev.expected,
+              orgName: org.name,
+              logoUrl: bd.logoUrl || '',
+              verification: org.verification || 'in_review',
+              mapsUrl: safeUrl(vp.mapsUrl),
+              state: String(vp.state || '').trim(),
+              ...extractCoordsFromVp(vp),
+              isToday,
+              todayIso: today,
+              hasOpenNeeds: topItems.length > 0 || Number(evFund[ev.id]?.target || 0) > 0,
+            })
+          }
+
           let cfg = evFund[ev.id]
           let finRows = db.prepare('SELECT amount, status FROM financial_records WHERE org_id = ? AND event_id = ?').all(ev.org_id, ev.id)
           if ((!cfg || !(Number(cfg.target) > 0)) && progFund[ev.programme_id] && Number(progFund[ev.programme_id].target) > 0) {
@@ -385,7 +520,10 @@ const server = http.createServer(async (req, res) => {
             venue: ev.venue,
             orgName: org.name,
             city,
+            state: String(vp.state || '').trim(),
             country: org.country || 'Nigeria',
+            mapsUrl: safeUrl(vp.mapsUrl),
+            ...extractCoordsFromVp(vp),
             currency: org.currency || 'NGN',
             logoUrl: bd.logoUrl || '',
             flyerUrl,
@@ -541,15 +679,18 @@ const server = http.createServer(async (req, res) => {
         if (sb) {
           const { data: sbEv } = await sb.from('iftar_events').select('*').eq('id', eventId).maybeSingle()
           if (sbEv && sbEv.status !== 'draft') {
-            const [{ data: sbOrg }, { data: sbProg }, { data: sbReqs }, { data: sbContribs }, { data: sbFinContribs }, { data: sbRoles }, { data: sbSigs }] = await Promise.all([
+            const [{ data: sbOrg }, { data: sbProg }, { data: sbReqs }, { data: sbContribs }, { data: sbFinContribs }, { data: sbRoles }] = await Promise.all([
               sb.from('organisations').select('name, address, city, country, phone, email, timezone, currency, verification_status, bank_details').eq('id', sbEv.organisation_id).maybeSingle(),
               sb.from('ramadan_programmes').select('name').eq('id', sbEv.programme_id).maybeSingle(),
               sb.from('food_requirements').select('id, item, category, required_qty, unit, notes').eq('event_id', eventId),
               sb.from('contributions').select('requirement_id, pledged_qty, received_qty, status').eq('event_id', eventId).eq('kind', 'item'),
               sb.from('contributions').select('amount_ngn, status').eq('event_id', eventId).eq('kind', 'financial'),
               sb.from('volunteer_roles').select('id, name, description, shift_window, required_headcount, location').eq('event_id', eventId),
-              sb.from('volunteer_signups').select('role_id, status').eq('event_id', eventId),
             ])
+            const sbRoleIds = (sbRoles || []).map((r) => r.id).filter(Boolean)
+            const { data: sbSigs } = sbRoleIds.length
+              ? await sb.from('volunteer_signups').select('role_id, status').in('role_id', sbRoleIds)
+              : { data: [] }
             const bd = sbOrg?.bank_details && typeof sbOrg.bank_details === 'object' ? sbOrg.bank_details : {}
             const eventFlyers = bd.eventFlyers && typeof bd.eventFlyers === 'object' ? bd.eventFlyers : {}
             const eventFunding = bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}
@@ -699,7 +840,7 @@ const server = http.createServer(async (req, res) => {
       const methodVal = body.method === 'cash' ? 'cash' : 'bank'
       const anonymous = Boolean(body.anonymous)
       const rawName = String(body.who || '').trim()
-      const who = anonymous || !rawName ? 'Anonymous contributor' : rawName
+      const who = rawName || 'Anonymous contributor'
       const phone = String(body.phone || '').trim()
       const email = String(body.email || '').trim()
       const ref = String(body.ref || '').trim().slice(0, 80)
@@ -773,6 +914,13 @@ const server = http.createServer(async (req, res) => {
             note: notes,
             appUrl: getRequestOrigin(req),
           })
+          void sendPushToOrg(evRow.organisation_id, {
+            prefKey: 'pledge',
+            title: `New donation logged · ${evRow.name}`,
+            body: `${org?.currency || 'NGN'} ${amount.toLocaleString()} awaiting confirmation`,
+            url: '/app/contributions?tab=money',
+            tag: `donate-${inserted.id}`,
+          })
           return sendJson(res, 201, { id: inserted.id, funding })
         }
       }
@@ -820,7 +968,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req)
       const reqId = String(body.reqId || '').trim()
       const qty = Number(body.qty)
-      const who = body.anonymous ? 'Anonymous contributor' : String(body.who || '').trim()
+      const who = String(body.who || '').trim() || (body.anonymous ? 'Anonymous contributor' : '')
       const phone = String(body.phone || '').trim()
       const email = String(body.email || '').trim()
       if (!reqId || !Number.isFinite(qty) || qty <= 0 || !who || (!phone && !email)) {
@@ -880,6 +1028,13 @@ const server = http.createServer(async (req, res) => {
             delivery,
             source: 'public',
             appUrl: getRequestOrigin(req),
+          })
+          void sendPushToOrg(reqRow.organisation_id, {
+            prefKey: 'pledge',
+            title: `New food pledge · ${evRow.name}`,
+            body: `${qty} ${reqRow.unit} of ${reqRow.item} pledged`,
+            url: '/app/contributions',
+            tag: `pledge-${inserted.id}`,
           })
           return sendJson(res, 201, { id: inserted.id, manageToken: inserted.manage_token })
         }
@@ -968,6 +1123,13 @@ const server = http.createServer(async (req, res) => {
             volunteerEmail,
             roleNames: validRoles.map((vr) => vr.name),
             appUrl: getRequestOrigin(req),
+          })
+          void sendPushToOrg(evRow.organisation_id, {
+            prefKey: 'volunteer',
+            title: 'New volunteer sign-up',
+            body: `${name} applied for ${validRoles.map((vr) => vr.name).join(', ')}`,
+            url: '/app/volunteers',
+            tag: `volunteer-${eventId}`,
           })
           return sendJson(res, 201, { ok: true })
         }
@@ -1289,7 +1451,7 @@ const server = http.createServer(async (req, res) => {
         if (sb) {
           const { data: cur, error: fetchErr } = await sb
             .from('organisations')
-            .select('id, name, email')
+            .select('id, name, email, city, bank_details')
             .eq('id', targetOrgId)
             .maybeSingle()
           if (fetchErr) throw fetchErr
@@ -1311,11 +1473,35 @@ const server = http.createServer(async (req, res) => {
               appUrl: String(b.appUrl || getRequestOrigin(req)),
             })
             emailSent = emailRes.sent
+            void sendPushToOrg(targetOrgId, {
+              title: nextStatus === 'verified' ? 'Organisation verified' : 'Verification needs update',
+              body: nextStatus === 'verified' ? `${cur.name} is now listed in Seeking support.` : reason || 'Please review your verification details in Settings.',
+              url: '/app/settings?tab=verify',
+              tag: `verify-${targetOrgId}`,
+            })
+            if (nextStatus === 'verified') {
+              const { data: pubEv } = await sb
+                .from('iftar_events')
+                .select('id, name, venue, event_date')
+                .eq('organisation_id', targetOrgId)
+                .eq('status', 'published')
+                .order('event_date', { ascending: true })
+                .limit(1)
+                .maybeSingle()
+              const city = String(cur.city || cur.bank_details?.verificationProof?.state || '').trim()
+              const where = [pubEv?.venue, city].filter(Boolean).join(', ')
+              void sendPushToCommunity({
+                title: `🌙 New Iftar Approved${city ? ` in ${city}` : ''}!`,
+                body: `${cur.name} is live! Tap to donate for the reward — or come feed your belly${where ? ` at ${where}` : ''} 🍽️`,
+                url: pubEv?.id ? `/e/${pubEv.id}` : '/explore',
+                tag: `approved-iftar-${targetOrgId}`,
+              })
+            }
           }
           return sendJson(res, 200, { ok: true, id: targetOrgId, verification: nextStatus, emailSent })
         }
 
-        const cur = db.prepare('SELECT id, name, email FROM organisations WHERE id = ?').get(targetOrgId)
+        const cur = db.prepare('SELECT id, name, email, city, bank_json FROM organisations WHERE id = ?').get(targetOrgId)
         if (!cur) return sendJson(res, 404, { error: 'Organisation not found' })
 
         db.prepare('UPDATE organisations SET verification = ? WHERE id = ?').run(nextStatus, targetOrgId)
@@ -1339,6 +1525,19 @@ const server = http.createServer(async (req, res) => {
             appUrl: String(b.appUrl || getRequestOrigin(req)),
           })
           emailSent = emailRes.sent
+          if (nextStatus === 'verified') {
+            const pubEv = db
+              .prepare("SELECT id, name, venue, date FROM iftar_events WHERE org_id = ? AND status = 'published' ORDER BY date ASC LIMIT 1")
+              .get(targetOrgId)
+            const city = String(cur.city || '').trim()
+            const where = [pubEv?.venue, city].filter(Boolean).join(', ')
+            void sendPushToCommunity({
+              title: `🌙 New Iftar Approved${city ? ` in ${city}` : ''}!`,
+              body: `${cur.name} is live! Tap to donate for the reward — or come feed your belly${where ? ` at ${where}` : ''} 🍽️`,
+              url: pubEv?.id ? `/e/${pubEv.id}` : '/explore',
+              tag: `approved-iftar-${targetOrgId}`,
+            })
+          }
         }
 
         return sendJson(res, 200, { ok: true, id: targetOrgId, verification: nextStatus, emailSent })
@@ -1374,6 +1573,11 @@ const server = http.createServer(async (req, res) => {
       }
 
       return sendJson(res, 404, { error: 'Admin endpoint not found' })
+    }
+
+    const sbEmailHandler = method === 'POST' ? SUPABASE_EMAIL_HANDLERS[pathname] : undefined
+    if (sbEmailHandler && isSupabaseAdminConfigured() && String(req.headers.authorization || '').startsWith('Bearer ') && !getSession(req)) {
+      return await runVercelHandler(sbEmailHandler, req, res)
     }
 
     // ---------------- Workspace APIs ----------------
@@ -1623,7 +1827,7 @@ const server = http.createServer(async (req, res) => {
         item: b.item || reqRow.item,
         qty,
         unit: b.unit || reqRow.unit,
-        donorName: b.anonymous ? 'Anonymous contributor' : String(b.who).trim(),
+        donorName: String(b.who || '').trim() || 'Anonymous contributor',
         donorPhone: b.phone || '',
         delivery: b.delivery || 'Drop-off at the centre',
         source: b.source || 'organiser',
@@ -1975,6 +2179,40 @@ const server = http.createServer(async (req, res) => {
       perms[b.module] = b.level
       db.prepare('UPDATE roles SET perms_json = ? WHERE id = ? AND org_id = ?').run(JSON.stringify(perms), id, orgId)
       return sendJson(res, 200, { ok: true })
+    }
+
+    if (pathname === '/api/admin-notify' && method === 'POST') {
+      const b = await readJson(req)
+      const kind = b?.kind === 'verification_submitted' ? 'verification_submitted' : 'new_org'
+      const curOrg = db.prepare('SELECT name, email, city, country, phone FROM organisations WHERE id = ?').get(orgId)
+      const finalOrgName = String(b?.orgName || curOrg?.name || 'A mosque / organisation').trim()
+      const city = String(b?.city || curOrg?.city || '').trim()
+      const state = String(b?.state || '').trim()
+      const country = String(b?.country || curOrg?.country || '').trim()
+      const appUrl = getRequestOrigin(req)
+      const [emailRes, pushRes] = await Promise.all([
+        sendAdminOrgNotificationEmail({
+          kind,
+          orgName: finalOrgName,
+          city,
+          state,
+          country,
+          email: String(b?.email || curOrg?.email || '').trim(),
+          phone: String(b?.phone || curOrg?.phone || '').trim(),
+          bankSummary: String(b?.bankSummary || '').trim(),
+          appUrl,
+        }),
+        sendPushToAdmins({
+          title: kind === 'verification_submitted' ? 'Verification submitted for review' : 'New mosque registered',
+          body:
+            kind === 'verification_submitted'
+              ? `${finalOrgName}${city ? ` (${city})` : ''} is ready for Admin approval.`
+              : `${finalOrgName}${city ? ` (${city})` : ''} just completed registration.`,
+          url: '/admin',
+          tag: `admin-${kind}`,
+        }),
+      ])
+      return sendJson(res, 200, { ok: true, emailSent: emailRes.sent, pushSent: pushRes.sent })
     }
 
     return sendJson(res, 404, { error: 'Not found' })

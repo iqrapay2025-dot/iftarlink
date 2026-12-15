@@ -16,6 +16,15 @@ import publicEventPledgeHandler from '../server/handlers/public-event-pledge.mjs
 import publicEventVolunteerHandler from '../server/handlers/public-event-volunteer.mjs'
 import publicEventReportHandler from '../server/handlers/public-event-report.mjs'
 import publicPledgeHandler from '../server/handlers/public-pledge.mjs'
+import publicGeocodeHandler from '../server/handlers/public-geocode.mjs'
+import pushPublicKeyHandler from '../server/handlers/push-public-key.mjs'
+import pushSubscribeHandler from '../server/handlers/push-subscribe.mjs'
+import pushUnsubscribeHandler from '../server/handlers/push-unsubscribe.mjs'
+import pushTestHandler from '../server/handlers/push-test.mjs'
+import pushCommunitySubscribeHandler from '../server/handlers/push-community-subscribe.mjs'
+import pushCommunityUnsubscribeHandler from '../server/handlers/push-community-unsubscribe.mjs'
+import pushAdminHandler from '../server/handlers/push-admin.mjs'
+import adminNotifyHandler from '../server/handlers/admin-notify.mjs'
 
 export default async function handler(req, res) {
   const parsedUrl = new URL(req.url || '/', 'http://localhost')
@@ -28,6 +37,26 @@ export default async function handler(req, res) {
 
   if (pathname === '/api/health') return healthHandler(req, res)
   if (pathname === '/api/public/discover') return publicDiscoverHandler(req, res)
+  if (pathname === '/api/public/geocode') return publicGeocodeHandler(req, res)
+  if (pathname === '/api/push/public-key') return pushPublicKeyHandler(req, res)
+  if (pathname === '/api/push/subscribe') return pushSubscribeHandler(req, res)
+  if (pathname === '/api/push/unsubscribe') return pushUnsubscribeHandler(req, res)
+  if (pathname === '/api/push/test') return pushTestHandler(req, res)
+  if (pathname === '/api/push/community/subscribe') return pushCommunitySubscribeHandler(req, res)
+  if (pathname === '/api/push/community/unsubscribe') return pushCommunityUnsubscribeHandler(req, res)
+  if (pathname === '/api/push/admin/subscribe') {
+    req.query = { ...(req.query || {}), action: 'subscribe' }
+    return pushAdminHandler(req, res)
+  }
+  if (pathname === '/api/push/admin/unsubscribe') {
+    req.query = { ...(req.query || {}), action: 'unsubscribe' }
+    return pushAdminHandler(req, res)
+  }
+  if (pathname === '/api/push/admin/test') {
+    req.query = { ...(req.query || {}), action: 'test' }
+    return pushAdminHandler(req, res)
+  }
+  if (pathname === '/api/admin-notify') return adminNotifyHandler(req, res)
   if (pathname === '/api/contact') return contactHandler(req, res)
   if (pathname === '/api/members') return membersHandler(req, res)
   if (pathname === '/api/contributions') return contributionsHandler(req, res)

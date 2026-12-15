@@ -565,7 +565,7 @@ function VolunteerSheet({ eventId, roles, isPreview, onDoneReload, onClose }: { 
         <Field label="Your name" required error={err.name}><Input value={f.name} invalid={!!err.name} placeholder="e.g. Abdullahi Yusuf" onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="Phone or WhatsApp" required error={err.phone} hint="Only volunteer coordinators can see this."><Input type="tel" inputMode="tel" value={f.phone} invalid={!!err.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+234 80x xxx xxxx" /></Field>
       </div>
-      <Field label="Email (optional)" error={err.email} hint="Receive a confirmation email when you apply."><Input type="email" value={f.email} invalid={!!err.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@example.com" /></Field>
+      <Field label="Email" error={err.email} hint="Receive a confirmation email when you apply."><Input type="email" value={f.email} invalid={!!err.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@example.com" /></Field>
       <div>
         <p className="text-sm font-semibold mb-2">Roles <span className="text-clay-600">*</span></p>
         {roles.length === 0 ? (
@@ -742,6 +742,27 @@ export function PublicEvent({ id }: { id: string }) {
             title="This page is not available"
             desc="The organisers may not have published it yet, or the link may be wrong. Please check the link with the organisation."
             action={<Button to="/">Go to IftarLink</Button>}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  if (data.organisation.verification !== 'verified' && !isPreview) {
+    return (
+      <div className="min-h-screen bg-ivory-100">
+        {Header}
+        <div className="max-w-lg mx-auto px-4 pt-16">
+          <EmptyState
+            icon={<ShieldCheck size={22} />}
+            title="Awaiting IftarLink verification"
+            desc={`${data.organisation.name || 'This organisation'} has not been approved by IftarLink Admin yet. Once verification is complete, this iftar appeal will open publicly.`}
+            action={
+              <div className="flex flex-wrap justify-center gap-2.5">
+                <Button to="/explore">Explore verified iftars</Button>
+                <Button variant="secondary" to="/">Go home</Button>
+              </div>
+            }
           />
         </div>
       </div>
@@ -940,7 +961,7 @@ export function PublicEvent({ id }: { id: string }) {
                 <span className="size-10 rounded-full bg-gold-400 text-pine-950 flex items-center justify-center shrink-0"><Users size={19} /></span>
                 <div>
                   <h2 className="text-xl sm:text-2xl font-semibold text-pine-950">Volunteer with us</h2>
-                  <p className="text-sm text-muted mt-0.5">{roles.length === 0 ? 'No volunteer roles have been opened for this event yet.' : openPlaces > 0 ? `${openPlaces} places still open across ${roles.length} roles.` : 'All roles are currently full, but you can join the waiting list.'}</p>
+                  <p className="text-sm text-muted mt-0.5">{roles.length === 0 ? 'No volunteer roles have been opened for this event yet.' : openPlaces > 0 ? `${openPlaces} ${openPlaces === 1 ? 'place' : 'places'} still open across ${roles.length} ${roles.length === 1 ? 'role' : 'roles'}.` : 'All roles are currently full, but you can join the waiting list.'}</p>
                 </div>
               </div>
               {roles.length > 0 && (

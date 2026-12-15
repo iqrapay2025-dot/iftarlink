@@ -27,7 +27,7 @@ export default async function handler(req, res) {
       item: b.item || 'Food item',
       qty: b.qty,
       unit: b.unit || '',
-      donorName: b.anonymous ? 'Anonymous contributor' : String(b.who || '').trim(),
+      donorName: String(b.who || '').trim() || 'Anonymous contributor',
       donorPhone: b.phone || '',
       delivery: b.delivery || 'Drop-off at the centre',
       source: b.source || 'organiser',

@@ -27,6 +27,22 @@ function safeMapsUrl(raw) {
   }
 }
 
+function extractCoords(vp) {
+  const lat = Number(vp?.lat)
+  const lng = Number(vp?.lng)
+  if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
+    return { lat, lng }
+  }
+  const s = String(vp?.mapsUrl || '')
+  const m = s.match(/(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/)
+  if (m) {
+    const pLat = Number(m[1])
+    const pLng = Number(m[2])
+    if (Number.isFinite(pLat) && Number.isFinite(pLng)) return { lat: pLat, lng: pLng }
+  }
+  return { lat: null, lng: null }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
@@ -43,7 +59,7 @@ export default async function handler(req, res) {
         sb.from('organisations').select('id, name, address, city, country, timezone, currency, verification_status, bank_details'),
         sb.from('iftar_events').select('id, organisation_id, programme_id, name, day_number, event_date, serve_time, venue, expected_guests, status').in('status', ['published', 'completed']),
         sb.from('food_requirements').select('id, event_id, item, required_qty, unit'),
-        sb.from('contributions').select('event_id, requirement_id, kind, pledged_qty, received_qty, amount_ngn, status'),
+        sb.from('contributions').select('organisation_id, event_id, requirement_id, kind, pledged_qty, received_qty, amount_ngn, status'),
       ])
 
     if (orgErr) return res.status(500).json({ error: orgErr.message })
@@ -100,6 +116,9 @@ export default async function handler(req, res) {
       const today = todayIsoInTz(org.timezone || 'Africa/Lagos')
       const isToday = ev.event_date === today
       const city = String(org.city || '').trim()
+      const state = String(vp.state || '').trim()
+      const mapsUrl = safeMapsUrl(vp.mapsUrl)
+      const coords = extractCoords(vp)
       if (city) citySet.add(city)
 
       const evReqs = reqsByEvent.get(ev.id) || []
@@ -137,31 +156,33 @@ export default async function handler(req, res) {
       const itemsCount = itemSummaries.length
       const flyerUrl = String(bd.eventFlyers?.[ev.id] || bd.flyerUrl || '')
 
-      // Public Iftars tab: all published events across mosques
-      if (ev.status === 'published') {
-        iftars.push({
-          eventId: ev.id,
-          eventName: ev.name,
-          day: ev.day_number,
-          date: ev.event_date,
-          time: ev.serve_time,
-          venue: ev.venue,
-          address: org.address || '',
-          city,
-          country: org.country || 'Nigeria',
-          expected: ev.expected_guests,
-          orgName: org.name,
-          logoUrl: bd.logoUrl || '',
-          verification: org.verification_status || 'in_review',
-          mapsUrl: safeMapsUrl(vp.mapsUrl),
-          isToday,
-          todayIso: today,
-          hasOpenNeeds: topItems.length > 0 || Number(eventFunding[ev.id]?.target || 0) > 0,
-        })
-      }
-
-      // Seeking Support tab: strictly verified organisations only (protects donors from fake bank accounts)
+      // Both Explore tabs require Admin verification (unverified / in-review orgs stay hidden from public discovery)
       if (org.verification_status === 'verified') {
+        if (ev.status === 'published') {
+          iftars.push({
+            eventId: ev.id,
+            eventName: ev.name,
+            day: ev.day_number,
+            date: ev.event_date,
+            time: ev.serve_time,
+            venue: ev.venue,
+            address: org.address || '',
+            city,
+            country: org.country || 'Nigeria',
+            expected: ev.expected_guests,
+            orgName: org.name,
+            logoUrl: bd.logoUrl || '',
+            verification: org.verification_status || 'in_review',
+            mapsUrl,
+            state,
+            lat: coords.lat,
+            lng: coords.lng,
+            isToday,
+            todayIso: today,
+            hasOpenNeeds: topItems.length > 0 || Number(eventFunding[ev.id]?.target || 0) > 0,
+          })
+        }
+
         const evCfg = eventFunding[ev.id]
         const progCfg = programmeFunding[ev.programme_id]
         let cfg = evCfg
@@ -173,7 +194,10 @@ export default async function handler(req, res) {
             (allEvsByOrg.get(org.id) || []).filter((pe) => pe.programme_id === ev.programme_id).map((pe) => pe.id),
           )
           fundingRows = (contribs || []).filter(
-            (c) => c.kind === 'financial' && (!c.event_id || progEventIds.has(c.event_id)),
+            (c) =>
+              c.kind === 'financial' &&
+              c.organisation_id === org.id &&
+              (!c.event_id || progEventIds.has(c.event_id)),
           )
         }
 
@@ -197,7 +221,11 @@ export default async function handler(req, res) {
           venue: ev.venue,
           orgName: org.name,
           city,
+          state,
           country: org.country || 'Nigeria',
+          mapsUrl,
+          lat: coords.lat,
+          lng: coords.lng,
           currency: org.currency || 'NGN',
           logoUrl: bd.logoUrl || '',
           flyerUrl,

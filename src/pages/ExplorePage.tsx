@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Banknote, CalendarDays, Check, Clock, Copy, ExternalLink, HandHeart, MapPin, ShieldCheck, Users } from 'lucide-react'
-import { Alert, Badge, Button, Card, Coverage, EmptyState, Reveal, SearchInput, Select, Skeleton, cn, fmt, formatMoney, useToast } from '../components/ui'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRight, Banknote, Bell, CalendarDays, Check, CheckCircle2, Clock, Copy, ExternalLink, HandHeart, LocateFixed, MapPin, Navigation, Share2, ShieldCheck, Users, X } from 'lucide-react'
+import { Alert, Badge, Button, Card, Coverage, EmptyState, Reveal, SearchInput, Select, Skeleton, WhatsAppIcon, cn, fmt, formatMoney, useToast } from '../components/ui'
 import { CtaBand } from '../components/SiteLayout'
 import { fmtDate, type FundingTrackingMode } from '../lib/data'
+import { formatDistanceLabel, haversineKm, NIGERIAN_STATES, normalizeNigerianState, resolveOrgCoords } from '../lib/locations'
+import { disableCommunityPush, enableCommunityPush, getCurrentPushSubscription, getStoredPushAudience, isIosSafariWithoutStandalone, isPushSupported } from '../lib/push'
 import { buildDirectionsUrl, safeImageSrc } from '../lib/trust'
 
 export interface DiscoverAppeal {
@@ -14,7 +16,11 @@ export interface DiscoverAppeal {
   venue: string
   orgName: string
   city: string
+  state?: string
   country: string
+  mapsUrl?: string
+  lat?: number | null
+  lng?: number | null
   currency: string
   logoUrl: string
   flyerUrl?: string
@@ -49,12 +55,15 @@ export interface DiscoverIftar {
   venue: string
   address: string
   city: string
+  state?: string
   country: string
   expected: number
   orgName: string
   logoUrl: string
   verification: 'unverified' | 'in_review' | 'verified'
   mapsUrl: string
+  lat?: number | null
+  lng?: number | null
   isToday: boolean
   hasOpenNeeds: boolean
 }
@@ -77,11 +86,125 @@ function OrgAvatar({ name, logoUrl }: { name: string; logoUrl: string }) {
   )
 }
 
-function IftarVenueCard({ ev }: { ev: DiscoverIftar }) {
+function ShareIftarControl({
+  eventId,
+  eventName,
+  orgName,
+  city,
+  state,
+  kind,
+  summaryLine,
+}: {
+  eventId: string
+  eventName: string
+  orgName: string
+  city: string
+  state?: string
+  kind: 'appeal' | 'iftar'
+  summaryLine?: string
+}) {
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDoc = (e: MouseEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    document.addEventListener('keydown', onEsc)
+    return () => {
+      document.removeEventListener('mousedown', onDoc)
+      document.removeEventListener('keydown', onEsc)
+    }
+  }, [open])
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'
+  const shareUrl = `${origin}/e/${eventId}`
+  const loc = [city, state && state !== city ? state : ''].filter(Boolean).join(', ')
+  const shareText =
+    kind === 'appeal'
+      ? `Assalamu alaikum! ${orgName}${loc ? ` (${loc})` : ''} is raising support for ${eventName}${summaryLine ? ` (${summaryLine})` : ''}. Support directly (zero fees) or pledge food: ${shareUrl}`
+      : `Assalamu alaikum! ${orgName}${loc ? ` (${loc})` : ''} is hosting ${eventName}${summaryLine ? ` · ${summaryLine}` : ''}. See timings, directions, or pledge food: ${shareUrl}`
+
+  const handleClick = async () => {
+    const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+    if (isMobile && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: `${orgName} — ${eventName}`, text: shareText, url: shareUrl })
+        return
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return
+      }
+    }
+    setOpen((v) => !v)
+  }
+
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        onClick={() => { void handleClick() }}
+        aria-label={`Share ${orgName} ${eventName}`}
+        aria-expanded={open}
+        className="inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 rounded-full border border-sand-300 bg-white text-[13px] font-semibold text-pine-800 hover:bg-ivory-50 whitespace-nowrap transition-colors"
+      >
+        <Share2 size={13} />
+        Share
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Share iftar options"
+          className="absolute right-0 bottom-full mb-2 z-30 w-56 rounded-xl border border-sand-200 bg-white p-1.5 shadow-pop anim-pop origin-bottom-right space-y-0.5"
+        >
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-xs font-semibold text-pine-900 hover:bg-pine-50 transition-colors"
+          >
+            <WhatsAppIcon size={14} className="text-pine-700 shrink-0" />
+            Share on WhatsApp
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(shareUrl)
+              toast('Appeal link copied — paste in any group or chat')
+              setOpen(false)
+            }}
+            className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-xs font-semibold text-ink hover:bg-ivory-50 transition-colors text-left"
+          >
+            <Copy size={13} className="text-pine-700 shrink-0" />
+            Copy direct link
+          </button>
+          <a
+            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-xs font-semibold text-ink hover:bg-ivory-50 transition-colors"
+          >
+            <ExternalLink size={13} className="text-pine-700 shrink-0" />
+            Share on X
+          </a>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function IftarVenueCard({ ev, distanceLabel }: { ev: DiscoverIftar; distanceLabel?: string }) {
   const mapsHref = buildDirectionsUrl(ev.mapsUrl, [ev.venue, ev.address, ev.city, ev.country])
   const fullLoc = [ev.venue, ev.address, ev.city].filter(Boolean).join(', ')
   return (
-    <Card className={cn('flex flex-col justify-between gap-4 hover:shadow-pop transition-shadow', ev.isToday && 'border-pine-500 ring-1 ring-pine-500/30')}>
+    <Card className={cn('h-full flex flex-col justify-between gap-4 hover:shadow-pop transition-shadow', ev.isToday && 'border-pine-500 ring-1 ring-pine-500/30')}>
       <div className="space-y-3">
         <div className="flex items-start gap-3">
           <OrgAvatar name={ev.orgName} logoUrl={ev.logoUrl} />
@@ -93,8 +216,11 @@ function IftarVenueCard({ ev }: { ev: DiscoverIftar }) {
               ) : (
                 <Badge tone="gold">In review</Badge>
               )}
+              {distanceLabel && (
+                <Badge tone="blue"><Navigation size={10} />{distanceLabel}</Badge>
+              )}
             </div>
-            <p className="text-xs text-muted mt-0.5">{[ev.city, ev.country].filter(Boolean).join(', ')}</p>
+            <p className="text-xs text-muted mt-0.5">{[ev.city, ev.state && ev.state !== ev.city ? ev.state : '', ev.country].filter(Boolean).join(', ')}</p>
           </div>
         </div>
 
@@ -126,7 +252,7 @@ function IftarVenueCard({ ev }: { ev: DiscoverIftar }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-sand-200">
-        <Button size="sm" variant={ev.isToday ? 'primary' : 'secondary'} className="flex-1 min-w-0" to={`/e/${ev.eventId}`}>
+        <Button size="sm" variant={ev.isToday ? 'primary' : 'secondary'} className="flex-1 min-w-44 whitespace-nowrap" to={`/e/${ev.eventId}`}>
           {ev.hasOpenNeeds ? 'Details & support' : 'View event'}
           <ArrowRight size={14} />
         </Button>
@@ -135,12 +261,21 @@ function IftarVenueCard({ ev }: { ev: DiscoverIftar }) {
             href={mapsHref}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 min-h-9 px-3.5 py-1.5 rounded-full border border-sand-300 bg-white text-[13px] font-semibold text-pine-800 hover:bg-ivory-50 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 rounded-full border border-sand-300 bg-white text-[13px] font-semibold text-pine-800 hover:bg-ivory-50 whitespace-nowrap"
           >
             <ExternalLink size={13} />
             Directions
           </a>
         )}
+        <ShareIftarControl
+          eventId={ev.eventId}
+          eventName={ev.eventName}
+          orgName={ev.orgName}
+          city={ev.city}
+          state={ev.state}
+          kind="iftar"
+          summaryLine={`${fmtDate(ev.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ev.time}`}
+        />
       </div>
     </Card>
   )
@@ -153,6 +288,106 @@ export function ExplorePage() {
   const [city, setCity] = useState('all')
   const [data, setData] = useState<DiscoverPayload | null>(null)
   const [loading, setLoading] = useState(true)
+  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null)
+  const [locating, setLocating] = useState(false)
+  const [pushSupported] = useState(() => isPushSupported())
+  const [iosNeedsInstall] = useState(() => isIosSafariWithoutStandalone())
+  const [alertsOn, setAlertsOn] = useState(false)
+  const [alertsBusy, setAlertsBusy] = useState(false)
+  const [alertsDismissed, setAlertsDismissed] = useState(() => {
+    if (typeof window === 'undefined') return false
+    try {
+      return window.localStorage.getItem('iftarlink_explore_alerts_dismissed') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [alertsBannerState, setAlertsBannerState] = useState<'prompt' | 'success' | 'hidden'>('prompt')
+  const [alertsError, setAlertsError] = useState<string | null>(null)
+  const alertsHideTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (alertsHideTimerRef.current !== null) {
+        window.clearTimeout(alertsHideTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    if (!pushSupported) return
+    void getCurrentPushSubscription().then((sub) => {
+      if (!active) return
+      const granted = Boolean(sub && typeof Notification !== 'undefined' && Notification.permission === 'granted')
+      const audience = getStoredPushAudience()
+      const isSubscribed = granted && (audience === 'community' || audience === null)
+      setAlertsOn(isSubscribed)
+      if (isSubscribed) setAlertsBannerState('hidden')
+    })
+    return () => { active = false }
+  }, [pushSupported])
+
+  const dismissAlertsBanner = () => {
+    if (alertsHideTimerRef.current !== null) {
+      window.clearTimeout(alertsHideTimerRef.current)
+      alertsHideTimerRef.current = null
+    }
+    setAlertsDismissed(true)
+    setAlertsBannerState('hidden')
+    try {
+      window.localStorage.setItem('iftarlink_explore_alerts_dismissed', '1')
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  const toggleIftarAlerts = async () => {
+    if (alertsHideTimerRef.current !== null) {
+      window.clearTimeout(alertsHideTimerRef.current)
+      alertsHideTimerRef.current = null
+    }
+    setAlertsBusy(true)
+    setAlertsError(null)
+    try {
+      if (alertsOn) {
+        await disableCommunityPush()
+        setAlertsOn(false)
+        setAlertsDismissed(false)
+        setAlertsBannerState('prompt')
+        try {
+          window.localStorage.removeItem('iftarlink_explore_alerts_dismissed')
+        } catch {
+          // ignore
+        }
+        toast('Iftar alerts turned off on this device')
+      } else {
+        const res = await enableCommunityPush()
+        if (res.ok) {
+          setAlertsOn(true)
+          setAlertsBannerState('success')
+          setAlertsError(null)
+          toast('You’re all set! We’ll notify you when a new iftar is approved.')
+          alertsHideTimerRef.current = window.setTimeout(() => {
+            setAlertsBannerState('hidden')
+            alertsHideTimerRef.current = null
+          }, 4200)
+        } else {
+          const errMsg = res.error || 'Could not enable iftar alerts'
+          setAlertsOn(false)
+          setAlertsError(errMsg)
+          toast(errMsg, 'error')
+        }
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error && err.message ? err.message : 'Could not update notification settings right now.'
+      setAlertsOn(false)
+      setAlertsError(errMsg)
+      toast(errMsg, 'error')
+    } finally {
+      setAlertsBusy(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -171,17 +406,104 @@ export function ExplorePage() {
     }
   }, [])
 
-  const matches = (item: { orgName: string; eventName: string; venue: string; city: string }) => {
-    if (city !== 'all' && item.city.toLowerCase() !== city.toLowerCase()) return false
-    const needle = q.trim().toLowerCase()
-    if (!needle) return true
-    return [item.orgName, item.eventName, item.venue, item.city].some((s) => s.toLowerCase().includes(needle))
+  const findNearby = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      toast('Location is unavailable in this browser — select your state from the list instead.', 'error')
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false)
+        setUserPos({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+        toast('Sorted closest iftars near your location')
+      },
+      () => {
+        setLocating(false)
+        toast('Could not access GPS — you can still pick any state from the dropdown', 'error')
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
   }
 
-  const filteredAppeals = useMemo(() => (data?.appeals || []).filter(matches), [data, q, city])
-  const filteredIftars = useMemo(() => (data?.iftars || []).filter(matches), [data, q, city])
+  const activeLocationOptions = useMemo(() => {
+    const source = tab === 'appeals' ? (data?.appeals || []) : (data?.iftars || [])
+    const counts = new Map<string, number>()
+    for (const item of source) {
+      const label = normalizeNigerianState(item.state || item.city) || String(item.city || '').trim()
+      if (!label) continue
+      counts.set(label, (counts.get(label) || 0) + 1)
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [data, tab])
+
+  const matches = (item: { orgName: string; eventName: string; venue: string; city: string; state?: string }) => {
+    if (city !== 'all') {
+      const targetState = normalizeNigerianState(city)
+      const itemState = normalizeNigerianState(item.state || item.city)
+      const directCityMatch = item.city.toLowerCase() === city.toLowerCase()
+      const stateMatch = Boolean(targetState && itemState && targetState === itemState)
+      if (!directCityMatch && !stateMatch) return false
+    }
+    const needle = q.trim().toLowerCase()
+    if (!needle) return true
+    return [item.orgName, item.eventName, item.venue, item.city, item.state || ''].some((s) => s.toLowerCase().includes(needle))
+  }
+
+  const distanceInfoFor = (item: { lat?: number | null; lng?: number | null; mapsUrl?: string; city: string; state?: string; country: string }) => {
+    if (!userPos) return { km: null as number | null, label: '' }
+    const coords = resolveOrgCoords({
+      lat: item.lat,
+      lng: item.lng,
+      mapsUrl: item.mapsUrl,
+      city: item.city,
+      state: item.state,
+      country: item.country,
+    })
+    if (!coords) return { km: null as number | null, label: '' }
+    const km = haversineKm(userPos.lat, userPos.lng, coords.lat, coords.lng)
+    const areaLabel = item.city || normalizeNigerianState(item.state) || item.state || ''
+    return { km, label: formatDistanceLabel(km, coords.precision, areaLabel) }
+  }
+
+  const filteredAppeals = useMemo(() => {
+    const list = (data?.appeals || []).filter(matches)
+    if (!userPos) return list
+    return [...list].sort((a, b) => {
+      const da = distanceInfoFor(a).km
+      const db = distanceInfoFor(b).km
+      if (da === null && db === null) return 0
+      if (da === null) return 1
+      if (db === null) return -1
+      return da - db
+    })
+  }, [data, q, city, userPos])
+
+  const filteredIftars = useMemo(() => {
+    const list = (data?.iftars || []).filter(matches)
+    if (!userPos) return list
+    return [...list].sort((a, b) => {
+      if (a.isToday !== b.isToday) return a.isToday ? -1 : 1
+      const da = distanceInfoFor(a).km
+      const db = distanceInfoFor(b).km
+      if (da === null && db === null) return 0
+      if (da === null) return 1
+      if (db === null) return -1
+      return da - db
+    })
+  }, [data, q, city, userPos])
+
   const todayIftars = filteredIftars.filter((x) => x.isToday)
   const upcomingIftars = filteredIftars.filter((x) => !x.isToday)
+
+  const inviteMosqueInState = () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'
+    const msg = `Assalamu alaikum! Are you organising Ramadan iftar${city !== 'all' ? ` in ${city}` : ''}? Coordinate meals, food pledges, donations & volunteers free on IftarLink: ${origin}/signup`
+    navigator.clipboard?.writeText(msg)
+    toast('Invite message copied — share it with your local mosque committee')
+  }
 
   return (
     <>
@@ -203,7 +525,90 @@ export function ExplorePage() {
         </div>
       </section>
 
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-5 sm:space-y-6">
+      {!alertsDismissed && alertsBannerState !== 'hidden' && (
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7">
+          {alertsBannerState === 'success' ? (
+            <div
+              role="status"
+              className="rounded-xl border border-pine-200 bg-pine-50/80 px-4 py-3.5 shadow-card flex items-start sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <span className="size-9 rounded-full bg-pine-100 text-pine-700 flex items-center justify-center shrink-0">
+                  <CheckCircle2 size={18} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-pine-900">You’re all set!</p>
+                  <p className="text-xs text-pine-800/85">
+                    We’ll notify you as soon as a new iftar is approved.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss confirmation"
+                onClick={() => {
+                  if (alertsHideTimerRef.current !== null) {
+                    window.clearTimeout(alertsHideTimerRef.current)
+                    alertsHideTimerRef.current = null
+                  }
+                  setAlertsBannerState('hidden')
+                }}
+                className="p-1.5 rounded-full text-pine-700 hover:bg-pine-100 transition-colors shrink-0"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-sand-200 bg-white px-4 py-3.5 shadow-card space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <span className="size-9 rounded-full bg-gold-100 text-pine-900 flex items-center justify-center shrink-0">
+                    <Bell size={17} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ink">Get alerted when a new iftar is approved</p>
+                    <p className="text-xs text-muted">
+                      {iosNeedsInstall
+                        ? 'On iPhone/iPad Safari, tap Share → Add to Home Screen first to enable push alerts.'
+                        : 'Know right away when a mosque opens nearby so you can donate for the reward or come eat.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                  {pushSupported && !iosNeedsInstall && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={alertsOn ? 'secondary' : 'gold'}
+                      loading={alertsBusy}
+                      onClick={() => { void toggleIftarAlerts() }}
+                      className="shrink-0"
+                    >
+                      <Bell size={14} />
+                      {alertsOn ? 'Iftar alerts on · Turn off' : 'Notify me of new iftars'}
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Dismiss iftar alert prompt"
+                    onClick={dismissAlertsBanner}
+                    className="p-1.5 rounded-full text-muted hover:text-ink hover:bg-ivory-100 transition-colors shrink-0"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+              {alertsError && (
+                <div role="alert" className="rounded-lg border border-clay-200 bg-clay-50/70 px-3 py-2 text-xs text-clay-800">
+                  {alertsError}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
           <div role="tablist" aria-label="Explore category" className="flex items-center gap-1 p-1 rounded-full bg-ivory-200/90 border border-sand-200 w-full sm:w-auto">
             <button
@@ -237,18 +642,52 @@ export function ExplorePage() {
             </button>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2.5 w-full lg:w-auto">
-            <div className="w-full sm:w-64">
-              <SearchInput value={q} onChange={setQ} placeholder="Search mosque, event or city" />
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 w-full lg:w-auto">
+            <div className="w-full sm:w-56">
+              <SearchInput value={q} onChange={setQ} placeholder="Search mosque, event or area" />
             </div>
-            <div className="w-full sm:w-44">
-              <Select aria-label="Filter by city" value={city} onChange={(e) => setCity(e.target.value)}>
-                <option value="all">All cities</option>
-                {(data?.cities || []).map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
+            <div className="w-full sm:w-48">
+              <Select aria-label="Filter by state or city" value={city} onChange={(e) => setCity(e.target.value)}>
+                <option value="all">All locations</option>
+                {activeLocationOptions.length > 0 && (
+                  <optgroup label="Active right now">
+                    {activeLocationOptions.map((loc) => (
+                      <option key={`act-${loc.name}`} value={loc.name}>
+                        {loc.name} ({loc.count})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="All Nigerian states (36 + FCT)">
+                  {NIGERIAN_STATES.map((ns) => (
+                    <option key={`ng-${ns.name}`} value={ns.name}>{ns.name}</option>
+                  ))}
+                </optgroup>
               </Select>
             </div>
+            {userPos ? (
+              <Button type="button" variant="gold" size="sm" onClick={() => setUserPos(null)} className="shrink-0 h-11 px-4">
+                <LocateFixed size={14} />Near you <X size={13} />
+              </Button>
+            ) : (
+              <Button type="button" variant="secondary" size="sm" loading={locating} onClick={findNearby} className="shrink-0 h-11 px-4">
+                <LocateFixed size={14} />Near me
+              </Button>
+            )}
+            {alertsOn && alertsBannerState === 'hidden' && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={alertsBusy}
+                onClick={() => { void toggleIftarAlerts() }}
+                className="shrink-0 h-11 px-3.5"
+                title="Iftar alerts are enabled — click to turn off"
+              >
+                <Bell size={14} className="text-pine-700" />
+                Alerts on
+              </Button>
+            )}
           </div>
         </div>
 
@@ -266,11 +705,16 @@ export function ExplorePage() {
               <Card>
                 <EmptyState
                   icon={<HandHeart size={22} />}
-                  title="No verified public appeals match yet"
-                  desc="Organisations currently completing verification can still share their direct WhatsApp links. Check Iftars today & upcoming or register your mosque."
+                  title={city !== 'all' ? `No verified appeals listed in ${city} yet` : 'No verified public appeals match yet'}
+                  desc={
+                    city !== 'all'
+                      ? `Know a mosque or committee hosting iftar in ${city}? Invite them to register free so supporters can donate directly.`
+                      : 'Organisations currently completing verification can still share their direct WhatsApp links. Check Iftars today & upcoming or register your mosque.'
+                  }
                   action={
                     <div className="flex flex-wrap justify-center gap-2.5">
                       <Button variant="secondary" onClick={() => setTab('iftars')}>Browse all iftars</Button>
+                      {city !== 'all' && <Button variant="secondary" onClick={inviteMosqueInState}>Invite a mosque</Button>}
                       <Button to="/signup">Register your mosque</Button>
                     </div>
                   }
@@ -290,15 +734,19 @@ export function ExplorePage() {
                   const fundReceivedOnly = Math.max(0, a.funding.received)
                   const fundPledgedOnly = Math.max(a.funding.pledged - a.funding.received, 0)
                   const bannerImg = safeImageSrc(a.flyerUrl) || '/images/explore-community.jpg?v=2'
+                  const dist = distanceInfoFor(a)
                   return (
                     <Reveal key={a.eventId} dir="up" delay={(idx % 3) * 70} className="h-full">
-                    <Card pad={false} className="h-full overflow-hidden flex flex-col justify-between hover:shadow-pop transition-shadow">
+                    <Card pad={false} className="h-full flex flex-col justify-between hover:shadow-pop transition-shadow">
                       <div>
-                        <div className="relative h-32 bg-pine-900 overflow-hidden">
+                        <div className="relative h-32 bg-pine-900 overflow-hidden rounded-t-xl">
                           <img src={bannerImg} alt={a.orgName} className="w-full h-full object-cover opacity-90 block" />
                           <div className="absolute inset-0 bg-linear-to-t from-pine-950/75 via-transparent to-transparent" />
                           <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2">
-                            <Badge tone="green"><ShieldCheck size={11} />Verified</Badge>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge tone="green"><ShieldCheck size={11} />Verified</Badge>
+                              {dist.label && <Badge tone="blue"><Navigation size={10} />{dist.label}</Badge>}
+                            </div>
                             {a.completed ? (
                               <Badge tone="solid"><Check size={11} />Completed</Badge>
                             ) : a.isToday ? (
@@ -311,7 +759,7 @@ export function ExplorePage() {
                             <OrgAvatar name={a.orgName} logoUrl={a.logoUrl} />
                             <div className="min-w-0 flex-1">
                               <p className="font-semibold text-ink truncate">{a.orgName}</p>
-                              <p className="text-xs text-muted mt-0.5">{[a.city, a.country].filter(Boolean).join(', ')}</p>
+                              <p className="text-xs text-muted mt-0.5">{[a.city, a.state && a.state !== a.city ? a.state : '', a.country].filter(Boolean).join(', ')}</p>
                             </div>
                           </div>
 
@@ -394,11 +842,26 @@ export function ExplorePage() {
                         </div>
                       </div>
 
-                      <div className="px-4 sm:px-5 pb-4 sm:pb-5">
-                        <Button size="md" variant={a.completed ? 'secondary' : 'primary'} className="w-full" to={`/e/${a.eventId}`}>
+                      <div className="px-4 sm:px-5 pb-4 sm:pb-5 flex items-center gap-2">
+                        <Button size="md" variant={a.completed ? 'secondary' : 'primary'} className="flex-1 min-w-0" to={`/e/${a.eventId}`}>
                           {a.completed ? 'View completed appeal' : 'Donate or pledge'}
                           <ArrowRight size={15} />
                         </Button>
+                        <ShareIftarControl
+                          eventId={a.eventId}
+                          eventName={a.eventName}
+                          orgName={a.orgName}
+                          city={a.city}
+                          state={a.state}
+                          kind="appeal"
+                          summaryLine={
+                            a.funding.stillNeeded > 0
+                              ? `${formatMoney(a.funding.stillNeeded, a.currency)} still needed`
+                              : a.topItems[0]
+                                ? `${fmt(a.topItems[0].stillNeeded)} ${a.topItems[0].unit} ${a.topItems[0].item.toLowerCase()} needed`
+                                : undefined
+                          }
+                        />
                       </div>
                     </Card>
                     </Reveal>
@@ -413,9 +876,19 @@ export function ExplorePage() {
               <Card>
                 <EmptyState
                   icon={<CalendarDays size={22} />}
-                  title="No public iftars match this search"
-                  desc="Try clearing your city filter or check back as more mosques publish their Ramadan schedules."
-                  action={<Button variant="secondary" onClick={() => { setQ(''); setCity('all') }}>Reset filters</Button>}
+                  title={city !== 'all' ? `No iftars listed in ${city} yet` : 'No public iftars match this search'}
+                  desc={
+                    city !== 'all'
+                      ? `Know a mosque or Islamic centre hosting iftar in ${city}? Share IftarLink with them so the community can find and support it.`
+                      : 'Try clearing your location filter or check back as more mosques publish their Ramadan schedules.'
+                  }
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2.5">
+                      <Button variant="secondary" onClick={() => { setQ(''); setCity('all'); setUserPos(null) }}>Reset filters</Button>
+                      {city !== 'all' && <Button variant="secondary" onClick={inviteMosqueInState}>Invite a mosque</Button>}
+                      <Button to="/signup">Register your mosque</Button>
+                    </div>
+                  }
                 />
               </Card>
             ) : (
@@ -429,7 +902,7 @@ export function ExplorePage() {
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
                       {todayIftars.map((ev, idx) => (
                         <Reveal key={ev.eventId} dir="up" delay={(idx % 3) * 70} className="h-full">
-                          <IftarVenueCard ev={ev} />
+                          <IftarVenueCard ev={ev} distanceLabel={distanceInfoFor(ev).label} />
                         </Reveal>
                       ))}
                     </div>
@@ -447,7 +920,7 @@ export function ExplorePage() {
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
                       {upcomingIftars.map((ev, idx) => (
                         <Reveal key={ev.eventId} dir="up" delay={(idx % 3) * 70} className="h-full">
-                          <IftarVenueCard ev={ev} />
+                          <IftarVenueCard ev={ev} distanceLabel={distanceInfoFor(ev).label} />
                         </Reveal>
                       ))}
                     </div>

@@ -1,12 +1,14 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
-import { Plus, Trash2, Check, Upload, LocateFixed, ExternalLink } from 'lucide-react'
+import { Plus, Trash2, Check, Upload } from 'lucide-react'
+import { AddressAutocomplete } from '../components/AddressAutocomplete'
 import { Alert, Button, Checkbox, Field, Input, Logo, Modal, Select, Textarea, cn, OptionCards } from '../components/ui'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
 import { apiFetch, syncApi, uploadOrgAsset } from '../lib/api'
 import { addDays, MODULES, type FundingTrackingMode } from '../lib/data'
+import { geocodeAddressOnce, NIGERIAN_STATES, normalizeNigerianState, parseCoordsFromMapsUrl } from '../lib/locations'
 import { isSupabaseEnabled, sbResendConfirmation, sbResetPassword, sbSignIn, sbSignUp, sbUpdatePassword } from '../lib/supabase'
-import { EMPTY_VERIFICATION_PROOF, mapsPinFromCoords, safeHttpUrl } from '../lib/trust'
+import { EMPTY_VERIFICATION_PROOF } from '../lib/trust'
 
 function AuthLayout({ title, desc, children, foot }: { title: string; desc: string; children: ReactNode; foot: ReactNode }) {
   return (
@@ -85,9 +87,9 @@ export function SignIn() {
         const { data: sbData, error: sbErr } = await sbSignIn(email, pw)
         if (!sbErr) {
           const fullName = (sbData?.user?.user_metadata?.full_name as string | undefined) || email.split('@')[0]
-          setCurrentUser({ name: fullName, email: email.trim() })
           void syncApi('/api/auth/signin', 'POST', { email, password: pw })
           await refreshWorkspace().catch(() => null)
+          setCurrentUser({ name: fullName, email: email.trim() })
           navigate('/app')
           return
         }
@@ -335,11 +337,24 @@ export function ResetPassword() {
 
 /* ---------------- Onboarding ---------------- */
 export function Onboarding() {
-  const { addEvent, addMember, addProgramme, addRole, currentUser, programmes, roles, setProgrammeFunding, updateOrg } = useStore()
+  const { addEvent, addMember, addProgramme, addRole, currentUser, flushPending, programmes, roles, setProgrammeFunding, updateOrg } = useStore()
   const [step, setStep] = useState(0)
-  const [org, setOrg] = useState({ name: '', city: '', country: 'Nigeria', address: '', mapsUrl: '', phone: '', email: currentUser?.email || '', timezone: 'Africa/Lagos', currency: 'NGN', logoUrl: '' })
-  const [pinning, setPinning] = useState(false)
-  const [pinMsg, setPinMsg] = useState('')
+  const [finishing, setFinishing] = useState(false)
+  const [org, setOrg] = useState({
+    name: '',
+    state: '',
+    city: '',
+    country: 'Nigeria',
+    address: '',
+    mapsUrl: '',
+    lat: undefined as number | undefined,
+    lng: undefined as number | undefined,
+    phone: '',
+    email: currentUser?.email || '',
+    timezone: 'Africa/Lagos',
+    currency: 'NGN',
+    logoUrl: '',
+  })
   const [err, setErr] = useState<Record<string, string>>({})
   const [invites, setInvites] = useState([
     { name: '', email: '', roleId: 'lead', customPost: '' },
@@ -359,7 +374,8 @@ export function Onboarding() {
   const next1 = () => {
     const n: Record<string, string> = {}
     if (!org.name.trim()) n.name = 'Enter the name of your mosque or organisation'
-    if (!org.city.trim()) n.city = 'Enter the city or town'
+    if (org.country === 'Nigeria' && !org.state.trim() && !org.city.trim()) n.state = 'Select your state'
+    if (org.country !== 'Nigeria' && !org.city.trim()) n.city = 'Enter the city or town'
     if (!/^\S+@\S+\.\S+$/.test(org.email)) n.email = 'Enter an official contact email'
     setErr(n)
     if (!Object.keys(n).length) setStep(1)
@@ -375,123 +391,146 @@ export function Onboarding() {
     }
     navigate('/app')
   }
-  const pinLocation = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setPinMsg('Your browser does not support GPS location — you can paste a Google Maps link instead.')
-      return
-    }
-    setPinning(true)
-    setPinMsg('')
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setPinning(false)
-        setOrg((prev) => ({ ...prev, mapsUrl: mapsPinFromCoords(pos.coords.latitude, pos.coords.longitude) }))
-        setPinMsg('Location pinned — Google Maps directions ready.')
-      },
-      () => {
-        setPinning(false)
-        setPinMsg('Location permission was not granted — you can still type your address or paste a Google Maps link.')
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    )
-  }
 
-  const finish = () => {
-    const orgName = org.name.trim()
-    if (orgName) {
-      updateOrg({
-        name: orgName,
-        city: org.city.trim() || 'Lagos',
-        country: org.country,
-        address: org.address.trim(),
-        phone: org.phone.trim(),
-        email: org.email.trim(),
-        timezone: org.timezone,
-        currency: org.currency,
-        logoUrl: org.logoUrl,
-        ...(org.mapsUrl.trim()
-          ? { verificationProof: { ...EMPTY_VERIFICATION_PROOF, mapsUrl: org.mapsUrl.trim() } }
-          : {}),
-      })
-    }
-    const pname = prog.name.trim()
-    const goalAmount = Number(prog.fundingTarget) > 0 ? Number(prog.fundingTarget) : 0
-    if (pname && !programmes.some((p) => p.name.toLowerCase() === pname.toLowerCase())) {
-      const pid = addProgramme({
-        name: pname,
-        season: prog.start.slice(0, 4) || '1448 AH',
-        start: prog.start,
-        end: prog.end,
-        status: 'active',
-        notes: 'Created during workspace onboarding.',
-      })
-      if (goalAmount > 0 && prog.fundingScope === 'programme') {
-        setProgrammeFunding(pid, { target: goalAmount, tracking: prog.fundingTracking, note: '' })
-      }
-      if (prog.pattern === 'daily' || prog.pattern === 'alternate') {
-        const stepDays = prog.pattern === 'daily' ? 1 : 2
-        const contactStr = [currentUser?.name || orgName, org.phone.trim()].filter(Boolean).join(' · ')
-        for (let day = 1; day <= 30; day += stepDays) {
-          const d = addDays(prog.start, day - 1)
-          if (d > prog.end) break
-          addEvent({
-            programmeId: pid,
-            name: `Iftar · Day ${day}`,
-            day,
-            date: d,
-            time: '7:05 PM',
-            venue: 'Main courtyard',
-            expected: 200,
-            status: 'draft',
-            deadline: '',
-            contact: contactStr,
-            notes: '',
-            pattern: prog.pattern as 'daily' | 'alternate',
-            ...(goalAmount > 0 && prog.fundingScope === 'per_night'
-              ? { fundingTarget: goalAmount, fundingTracking: prog.fundingTracking, fundingNote: '' }
-              : {}),
-          })
+  const finish = async () => {
+    if (finishing) return
+    setFinishing(true)
+    try {
+      const orgName = org.name.trim()
+      if (orgName) {
+        let lat = org.lat
+        let lng = org.lng
+        let mapsUrl = org.mapsUrl.trim()
+        if ((lat === undefined || lng === undefined) && mapsUrl) {
+          const parsed = parseCoordsFromMapsUrl(mapsUrl)
+          if (parsed) { lat = parsed.lat; lng = parsed.lng }
         }
-      }
-    }
-
-    const customRoleCache = new Map<string, string>()
-    const defaultCustomPerms = Object.fromEntries(
-      MODULES.map((m) => [
-        m,
-        m === 'Contributions' || m === 'Volunteers' || m === 'Logistics'
-          ? 'manage'
-          : m === 'Programmes & events' || m === 'Sponsorships'
-            ? 'view'
-            : 'none',
-      ]),
-    ) as Record<string, 'none' | 'view' | 'manage'>
-
-    invites
-      .filter((i) => /^\S+@\S+\.\S+$/.test(i.email.trim()))
-      .forEach((i) => {
-        let resolvedRoleId = i.roleId
-        if (i.roleId === '__custom__') {
-          const postTitle = i.customPost.trim()
-          if (postTitle) {
-            const key = postTitle.toLowerCase()
-            const existingRole = roles.find((r) => r.name.toLowerCase() === key)
-            if (existingRole) {
-              resolvedRoleId = existingRole.id
-            } else if (customRoleCache.has(key)) {
-              resolvedRoleId = customRoleCache.get(key)!
-            } else {
-              const newRoleId = addRole(postTitle, 'Custom committee post', defaultCustomPerms)
-              customRoleCache.set(key, newRoleId)
-              resolvedRoleId = newRoleId
-            }
-          } else {
-            resolvedRoleId = 'member'
+        const cityVal = org.city.trim() || org.state || 'Lagos'
+        const stateVal = org.country === 'Nigeria' ? (org.state || normalizeNigerianState(cityVal)) : ''
+        if ((lat === undefined || lng === undefined) && (org.address.trim() || cityVal)) {
+          const hit = await geocodeAddressOnce(org.address, [cityVal, stateVal].filter(Boolean).join(', '), org.country).catch(() => null)
+          if (hit) {
+            lat = hit.lat
+            lng = hit.lng
+            if (!mapsUrl) mapsUrl = hit.mapsUrl
           }
         }
-        addMember({ name: i.name.trim(), email: i.email.trim(), roleId: resolvedRoleId, status: 'invited', modules: [] })
-      })
-    navigate('/app')
+        updateOrg({
+          name: orgName,
+          city: cityVal,
+          country: org.country,
+          address: org.address.trim(),
+          phone: org.phone.trim(),
+          email: org.email.trim(),
+          timezone: org.timezone,
+          currency: org.currency,
+          logoUrl: org.logoUrl,
+          verificationProof: {
+            ...EMPTY_VERIFICATION_PROOF,
+            state: stateVal,
+            mapsUrl,
+            ...(typeof lat === 'number' && typeof lng === 'number' ? { lat, lng } : {}),
+          },
+        })
+      }
+
+      const customRoleCache = new Map<string, string>()
+      const defaultCustomPerms = Object.fromEntries(
+        MODULES.map((m) => [
+          m,
+          m === 'Contributions' || m === 'Volunteers' || m === 'Logistics'
+            ? 'manage'
+            : m === 'Programmes & events' || m === 'Sponsorships'
+              ? 'view'
+              : 'none',
+        ]),
+      ) as Record<string, 'none' | 'view' | 'manage'>
+
+      invites
+        .filter((i) => /^\S+@\S+\.\S+$/.test(i.email.trim()))
+        .forEach((i) => {
+          let resolvedRoleId = i.roleId
+          let customRoleMeta: { roleName?: string; perms?: typeof defaultCustomPerms } | undefined
+          if (i.roleId === '__custom__') {
+            const postTitle = i.customPost.trim()
+            if (postTitle) {
+              const key = postTitle.toLowerCase()
+              const existingRole = roles.find((r) => r.name.toLowerCase() === key)
+              if (existingRole) {
+                resolvedRoleId = existingRole.id
+              } else if (customRoleCache.has(key)) {
+                resolvedRoleId = customRoleCache.get(key)!
+                customRoleMeta = { roleName: postTitle, perms: defaultCustomPerms }
+              } else {
+                const newRoleId = addRole(postTitle, 'Custom committee post', defaultCustomPerms)
+                customRoleCache.set(key, newRoleId)
+                resolvedRoleId = newRoleId
+                customRoleMeta = { roleName: postTitle, perms: defaultCustomPerms }
+              }
+            } else {
+              resolvedRoleId = 'member'
+            }
+          }
+          addMember({ name: i.name.trim(), email: i.email.trim(), roleId: resolvedRoleId, status: 'invited', modules: [] }, customRoleMeta)
+        })
+
+      const pname = prog.name.trim()
+      const goalAmount = Number(prog.fundingTarget) > 0 ? Number(prog.fundingTarget) : 0
+      if (pname && !programmes.some((p) => p.name.toLowerCase() === pname.toLowerCase())) {
+        const pid = addProgramme({
+          name: pname,
+          season: prog.start.slice(0, 4) || '1448 AH',
+          start: prog.start,
+          end: prog.end,
+          status: 'active',
+          notes: 'Created during workspace onboarding.',
+        })
+        if (goalAmount > 0 && prog.fundingScope === 'programme') {
+          setProgrammeFunding(pid, { target: goalAmount, tracking: prog.fundingTracking, note: '' })
+        }
+        if (prog.pattern === 'daily' || prog.pattern === 'alternate') {
+          const stepDays = prog.pattern === 'daily' ? 1 : 2
+          const contactStr = [currentUser?.name || orgName, org.phone.trim()].filter(Boolean).join(' · ')
+          for (let day = 1; day <= 30; day += stepDays) {
+            const d = addDays(prog.start, day - 1)
+            if (d > prog.end) break
+            addEvent({
+              programmeId: pid,
+              name: `Iftar · Day ${day}`,
+              day,
+              date: d,
+              time: '7:05 PM',
+              venue: 'Main courtyard',
+              expected: 200,
+              status: 'draft',
+              deadline: '',
+              contact: contactStr,
+              notes: '',
+              pattern: prog.pattern as 'daily' | 'alternate',
+              ...(goalAmount > 0 && prog.fundingScope === 'per_night'
+                ? { fundingTarget: goalAmount, fundingTracking: prog.fundingTracking, fundingNote: '' }
+                : {}),
+            })
+          }
+        }
+      }
+
+      await flushPending()
+      if (orgName) {
+        void syncApi('/api/admin-notify', 'POST', {
+          kind: 'new_org',
+          orgName,
+          city: org.city.trim() || org.state || 'Lagos',
+          state: org.country === 'Nigeria' ? (org.state || normalizeNigerianState(org.city)) : '',
+          country: org.country,
+          email: org.email.trim(),
+          phone: org.phone.trim(),
+        })
+      }
+      navigate('/app')
+    } finally {
+      setFinishing(false)
+    }
   }
   return (
     <div className="min-h-screen bg-ivory-100">
@@ -511,35 +550,57 @@ export function Onboarding() {
             <div className="space-y-5">
               <div><h1 className="text-xl sm:text-2xl font-semibold text-pine-950">Tell us about your organisation</h1><p className="text-sm text-muted mt-1">This is shown on your public event pages so contributors know who is asking.</p></div>
               <Field label="Organisation name" required error={err.name}><Input value={org.name} invalid={!!err.name} onChange={(e) => setOrg({ ...org, name: e.target.value })} placeholder="e.g. Lagos Central Mosque" /></Field>
+              <Field label="Country"><Select value={org.country} onChange={(e) => setOrg({ ...org, country: e.target.value, lat: undefined, lng: undefined })}><option>Nigeria</option><option>Ghana</option><option>United Kingdom</option><option>Other</option></Select></Field>
               <div className="grid sm:grid-cols-2 gap-4">
-                <Field label="City or town" required error={err.city}><Input value={org.city} invalid={!!err.city} onChange={(e) => setOrg({ ...org, city: e.target.value })} placeholder="Lagos" /></Field>
-                <Field label="Country"><Select value={org.country} onChange={(e) => setOrg({ ...org, country: e.target.value })}><option>Nigeria</option><option>Ghana</option><option>United Kingdom</option><option>Other</option></Select></Field>
-              </div>
-              <Field label="Address" hint="You choose later whether this is shown publicly."><Input value={org.address} onChange={(e) => setOrg({ ...org, address: e.target.value })} placeholder="e.g. 14 Ojuelegba Road, Surulere" /></Field>
-              <Field label="Google Maps location" hint="Optional. Helps donors and guests get exact directions to your mosque.">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <Input
-                    value={org.mapsUrl}
-                    onChange={(e) => { setOrg({ ...org, mapsUrl: e.target.value }); setPinMsg('') }}
-                    placeholder="Paste Google Maps link (optional)"
-                    className="flex-1 min-w-0"
-                  />
-                  <Button type="button" variant="secondary" size="sm" loading={pinning} onClick={pinLocation} className="shrink-0">
-                    <LocateFixed size={14} />Pin my location
-                  </Button>
-                </div>
-                {pinMsg && <p className="text-xs text-muted mt-1.5">{pinMsg}</p>}
-                {safeHttpUrl(org.mapsUrl) && (
-                  <div className="mt-1.5 flex items-center gap-3 text-xs">
-                    <a href={safeHttpUrl(org.mapsUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-pine-700 hover:underline">
-                      <ExternalLink size={12} />Open pin
-                    </a>
-                    <button type="button" onClick={() => { setOrg((prev) => ({ ...prev, mapsUrl: '' })); setPinMsg('') }} className="text-muted hover:text-ink hover:underline">
-                      Clear
-                    </button>
-                  </div>
+                {org.country === 'Nigeria' && (
+                  <Field label="State" required error={err.state}>
+                    <Select
+                      value={org.state}
+                      className={err.state ? 'border-clay-600' : undefined}
+                      onChange={(e) => {
+                        const s = e.target.value
+                        setOrg((prev) => ({ ...prev, state: s, city: prev.city || s, lat: undefined, lng: undefined }))
+                      }}
+                    >
+                      <option value="">Select state…</option>
+                      {NIGERIAN_STATES.map((ns) => (
+                        <option key={ns.name} value={ns.name}>{ns.name}</option>
+                      ))}
+                    </Select>
+                  </Field>
                 )}
-              </Field>
+                <Field label={org.country === 'Nigeria' ? 'City or area' : 'City or town'} required={org.country !== 'Nigeria'} error={err.city} className={org.country !== 'Nigeria' ? 'sm:col-span-2' : ''}>
+                  <Input
+                    value={org.city}
+                    invalid={!!err.city}
+                    onChange={(e) => setOrg({ ...org, city: e.target.value, lat: undefined, lng: undefined })}
+                    placeholder={org.country === 'Nigeria' ? 'e.g. Wuse II, Surulere, Ikeja' : 'e.g. Accra'}
+                  />
+                </Field>
+              </div>
+              <AddressAutocomplete
+                address={org.address}
+                country={org.country}
+                mapsUrl={org.mapsUrl}
+                onChangeAddress={(v) => setOrg((prev) => ({ ...prev, address: v, lat: undefined, lng: undefined }))}
+                onPickSuggestion={(sug) => {
+                  const matchedState = normalizeNigerianState(sug.state || sug.city)
+                  setOrg((prev) => ({
+                    ...prev,
+                    address: sug.address || prev.address,
+                    city: sug.city || prev.city,
+                    state: prev.country === 'Nigeria' ? (matchedState || prev.state) : prev.state,
+                    lat: sug.lat,
+                    lng: sug.lng,
+                    mapsUrl: sug.mapsUrl,
+                  }))
+                }}
+                onChangeMapsUrl={(url) => {
+                  const parsed = parseCoordsFromMapsUrl(url)
+                  setOrg((prev) => ({ ...prev, mapsUrl: url, lat: parsed?.lat, lng: parsed?.lng }))
+                }}
+                onPinCoords={(lat, lng, url) => setOrg((prev) => ({ ...prev, lat, lng, mapsUrl: url }))}
+              />
               <div className="grid sm:grid-cols-2 gap-4">
                 <Field label="Official contact email" required error={err.email}><Input type="email" value={org.email} invalid={!!err.email} onChange={(e) => setOrg({ ...org, email: e.target.value })} /></Field>
                 <Field label="Official phone / WhatsApp" hint="Format: +234 80x xxx xxxx"><Input type="tel" value={org.phone} onChange={(e) => setOrg({ ...org, phone: e.target.value })} placeholder="+234" /></Field>
@@ -706,7 +767,7 @@ export function Onboarding() {
                   </Select>
                 </Field>
               </div>
-              <div className="flex flex-wrap justify-between gap-2"><Button variant="ghost" onClick={() => setStep(1)}>Back</Button><Button size="lg" onClick={finish}>Open my workspace</Button></div>
+              <div className="flex flex-wrap justify-between gap-2"><Button variant="ghost" onClick={() => setStep(1)} disabled={finishing}>Back</Button><Button size="lg" loading={finishing} onClick={finish}>Open my workspace</Button></div>
             </div>
           )}
         </div>

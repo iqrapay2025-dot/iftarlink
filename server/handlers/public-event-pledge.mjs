@@ -1,5 +1,6 @@
 import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
 import { sendPledgeNotificationEmail } from '../email.mjs'
+import { sendPushToOrg } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
@@ -18,7 +19,7 @@ export default async function handler(req, res) {
     const b = await parseBody(req)
     const reqId = String(b.reqId || '').trim()
     const qty = Number(b.qty)
-    const who = b.anonymous ? 'Anonymous contributor' : String(b.who || '').trim()
+    const who = String(b.who || '').trim() || (b.anonymous ? 'Anonymous contributor' : '')
     const phone = String(b.phone || '').trim()
     const email = String(b.email || '').trim()
     const delivery = String(b.delivery || 'Drop-off at the centre')
@@ -82,6 +83,14 @@ export default async function handler(req, res) {
       delivery,
       source: 'public',
       appUrl: getOrigin(req),
+    })
+
+    await sendPushToOrg(reqRow.organisation_id, {
+      prefKey: 'pledge',
+      title: `New food pledge · ${evRow.name}`,
+      body: `${qty} ${reqRow.unit} of ${reqRow.item} pledged`,
+      url: '/app/contributions',
+      tag: `pledge-${inserted.id}`,
     })
 
     return res.status(201).json({ id: inserted.id, manageToken: inserted.manage_token })

@@ -1,5 +1,6 @@
 import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
 import { sendVolunteerNotificationEmail } from '../email.mjs'
+import { sendPushToOrg } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
@@ -40,7 +41,6 @@ export default async function handler(req, res) {
     const rows = validRoles.map((r) => ({
       organisation_id: evRow.organisation_id,
       role_id: r.id,
-      event_id: eventId,
       volunteer_name: name,
       volunteer_phone: phone,
       volunteer_email: email,
@@ -71,6 +71,14 @@ export default async function handler(req, res) {
       volunteerEmail: email,
       roleNames: validRoles.map((r) => r.name),
       appUrl: getOrigin(req),
+    })
+
+    await sendPushToOrg(evRow.organisation_id, {
+      prefKey: 'volunteer',
+      title: 'New volunteer sign-up',
+      body: `${name} applied for ${validRoles.map((r) => r.name).join(', ')}`,
+      url: '/app/volunteers',
+      tag: `volunteer-${eventId}`,
     })
 
     return res.status(201).json({ ok: true })

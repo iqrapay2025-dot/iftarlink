@@ -391,23 +391,26 @@ export function Input({ invalid, className, type, ...p }: InputHTMLAttributes<HT
   return <input aria-invalid={invalid} type={type} className={cn(inputCls, className)} {...p} />
 }
 
-type SelectOpt = { value: string; label: string; disabled?: boolean }
+type SelectOpt = { value: string; label: string; disabled?: boolean; group?: string }
 function textOf(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(textOf).join('')
   if (isValidElement<{ children?: ReactNode }>(node)) return textOf(node.props.children)
   return ''
 }
-function extractOptions(children: ReactNode): SelectOpt[] {
+function extractOptions(children: ReactNode, group?: string): SelectOpt[] {
   const out: SelectOpt[] = []
   Children.forEach(children, (child) => {
-    if (!isValidElement<{ value?: string | number; disabled?: boolean; children?: ReactNode }>(child)) return
+    if (!isValidElement<{ value?: string | number; disabled?: boolean; label?: string; children?: ReactNode }>(child)) return
     if (child.type === 'option') {
       const label = textOf(child.props.children)
       const val = child.props.value !== undefined ? String(child.props.value) : label
-      out.push({ value: val, label, disabled: !!child.props.disabled })
+      out.push({ value: val, label, disabled: !!child.props.disabled, ...(group ? { group } : {}) })
+    } else if (child.type === 'optgroup') {
+      const nextGroup = String(child.props.label || '')
+      out.push(...extractOptions(child.props.children, nextGroup))
     } else if (child.props.children) {
-      out.push(...extractOptions(child.props.children))
+      out.push(...extractOptions(child.props.children, group))
     }
   })
   return out
@@ -542,29 +545,42 @@ export function Select({
           {options.map((opt, idx) => {
             const isSelected = opt.value === current
             const isHighlighted = idx === activeIdx
+            const showGroup = Boolean(opt.group && opt.group !== options[idx - 1]?.group)
             return (
-              <button
-                key={`${opt.value}-${idx}`}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                disabled={opt.disabled}
-                onMouseDown={(e) => e.stopPropagation()}
-                onMouseEnter={() => setActiveIdx(idx)}
-                onClick={() => commit(opt)}
-                className={cn(
-                  'w-full flex items-center justify-between gap-2.5 text-left px-3 py-2 rounded-sm text-sm transition-colors',
-                  opt.disabled && 'opacity-50 pointer-events-none',
-                  isSelected
-                    ? 'bg-pine-50 text-pine-900 font-semibold'
-                    : isHighlighted
-                      ? 'bg-ivory-100 text-ink'
-                      : 'text-ink hover:bg-ivory-100',
+              <div key={`${opt.group || 'ungrouped'}-${opt.value}-${idx}`}>
+                {showGroup && (
+                  <div
+                    role="presentation"
+                    className={cn(
+                      'px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted select-none',
+                      idx > 0 ? 'pt-2.5 mt-1 border-t border-sand-200/80' : 'pt-1',
+                    )}
+                  >
+                    {opt.group}
+                  </div>
                 )}
-              >
-                <span className="truncate">{opt.label}</span>
-                {isSelected && <Check size={15} className="text-pine-700 shrink-0" />}
-              </button>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  disabled={opt.disabled}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={() => commit(opt)}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-2.5 text-left px-3 py-2 rounded-sm text-sm transition-colors',
+                    opt.disabled && 'opacity-50 pointer-events-none',
+                    isSelected
+                      ? 'bg-pine-50 text-pine-900 font-semibold'
+                      : isHighlighted
+                        ? 'bg-ivory-100 text-ink'
+                        : 'text-ink hover:bg-ivory-100',
+                  )}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {isSelected && <Check size={15} className="text-pine-700 shrink-0" />}
+                </button>
+              </div>
             )
           })}
         </div>,

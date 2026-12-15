@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { LayoutDashboard, CalendarRange, CalendarDays, HandCoins, Repeat, Users, Truck, Settings, Menu as MenuIcon, X, ChevronsUpDown, LogOut, ExternalLink, Bell, ShieldCheck, Check } from 'lucide-react'
 import { Link, match, navigate } from '../lib/router'
 import { syncApi } from '../lib/api'
+import { disablePushNotifications } from '../lib/push'
 import { isSupabaseEnabled, sbSignOut } from '../lib/supabase'
 import { Avatar, cn, Logo, Menu, useExit } from './ui'
 import { useStore } from '../lib/store'
@@ -150,7 +151,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
       { label: 'Organisation settings', onClick: () => navigate('/app/settings') },
       { label: 'View public site', onClick: () => navigate('/') },
       'sep',
-      { label: 'Sign out', onClick: () => { void (async () => { await sbSignOut().catch(() => null); setCurrentUser(null); if (!isSupabaseEnabled) void syncApi('/api/auth/signout', 'POST'); navigate('/signin') })() } },
+      { label: 'Sign out', onClick: () => { void (async () => { await disablePushNotifications().catch(() => null); await sbSignOut().catch(() => null); setCurrentUser(null); if (!isSupabaseEnabled) void syncApi('/api/auth/signout', 'POST'); navigate('/signin') })() } },
     ]} trigger={<span className="flex items-center gap-2"><Avatar name={currentUser?.name || org.name || 'Organiser'} size={34} /></span>} />
   )
   const notifMenu = (mobile = false) => (

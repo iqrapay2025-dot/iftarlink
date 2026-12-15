@@ -103,6 +103,7 @@ function build(
   makeId: (prefix: string) => string,
   ensureSbOrg: (patch: Partial<typeof D.ORG>) => boolean,
   refreshWorkspace: () => Promise<void>,
+  flushPending: () => Promise<void>,
   orgId: string | null,
   isDemo: boolean,
   authReady: boolean,
@@ -115,6 +116,16 @@ function build(
     const actId = text && kind ? makeId('a') : ''
     set((st) => (text && kind ? log(text, kind, actId)(f(st)) : f(st)))
     if (text && kind) withSbOrg((orgId) => sbLogActivity(orgId, text, kind, actId))
+  }
+  const runSbThenSync = (sbFn: (orgId: string) => Promise<void> | void, emailCall: () => void) => {
+    if (isSupabaseEnabled) {
+      withSbOrg(async (oid) => {
+        await sbFn(oid)
+        emailCall()
+      })
+    } else {
+      emailCall()
+    }
   }
 
   const statsFor = (r: D.Requirement): ReqStats => {
@@ -179,7 +190,7 @@ function build(
   }
 
   return {
-    ...s, orgId, isDemo, authReady, currentUser, setCurrentUser, refreshWorkspace, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers, eventFundingSummary, programmeFundingSummary,
+    ...s, orgId, isDemo, authReady, currentUser, setCurrentUser, refreshWorkspace, flushPending, statsFor, eventReqs, eventSummary, roleFill, eventVolunteers, eventFundingSummary, programmeFundingSummary,
     eventName: (id: string) => s.events.find((e) => e.id === id)?.name ?? 'Whole programme',
     // ----- contributions
     addPledge: (p: { reqId: string; who: string; phone: string; qty: number; source: 'public' | 'organiser'; delivery?: string; anonymous?: boolean; autoConfirm?: boolean; received?: number }) => {
@@ -189,8 +200,10 @@ function build(
       const evName = s.events.find((e) => e.id === req.eventId)?.name ?? 'Iftar event'
       upd((st) => ({ ...st, contributions: [...st.contributions, { id: newId, reqId: p.reqId, eventId: req.eventId, who: p.who, phone: p.phone, qty: p.qty, received: p.received ?? 0, status: p.autoConfirm ? 'confirmed' : 'submitted', source: p.source, created: today(), note: '', delivery: p.delivery ?? 'Drop-off at the centre', anonymous: !!p.anonymous }] }),
         `New ${p.source === 'public' ? 'public ' : ''}pledge: ${p.qty} ${req.unit} of ${req.item} for ${evName}`, 'pledge')
-      withSbOrg((orgId) => sbAddContribution(orgId, newId, req.eventId, p))
-      void syncApi('/api/contributions', 'POST', { id: newId, ...p, orgEmail: s.org.email, orgName: s.org.name, eventName: evName, item: req.item, unit: req.unit })
+      runSbThenSync(
+        (orgId) => sbAddContribution(orgId, newId, req.eventId, p),
+        () => void syncApi('/api/contributions', 'POST', { id: newId, ...p, orgEmail: s.org.email, orgName: s.org.name, eventName: evName, item: req.item, unit: req.unit }),
+      )
       return newId
     },
     updateContribution: (id: string, patch: Partial<D.Contribution>, text?: string) => {
@@ -233,8 +246,10 @@ function build(
     addFinancial: (f: Omit<D.Financial, 'id'>) => {
       const id = makeId('f')
       upd((st) => ({ ...st, financials: [{ ...f, id }, ...st.financials] }), f.status === 'received' ? `${f.method === 'bank' ? 'Bank transfer' : 'Cash'} of ₦${f.amount.toLocaleString()} recorded as received` : `Expected contribution of ₦${f.amount.toLocaleString()} noted (not yet received)`, 'money')
-      withSbOrg((orgId) => sbAddFinancial(orgId, id, f))
-      void syncApi('/api/financials', 'POST', { id, ...f, orgEmail: s.org.email, orgName: s.org.name, currency: s.org.currency })
+      runSbThenSync(
+        (orgId) => sbAddFinancial(orgId, id, f),
+        () => void syncApi('/api/financials', 'POST', { id, ...f, orgEmail: s.org.email, orgName: s.org.name, currency: s.org.currency }),
+      )
     },
     updateFinancial: (id: string, patch: Partial<D.Financial>) => {
       upd((st) => ({ ...st, financials: st.financials.map((f) => (f.id === id ? { ...f, ...patch } : f)) }), patch.status === 'received' ? 'Expected contribution confirmed as received' : undefined, 'money')
@@ -401,9 +416,11 @@ function build(
         const volunteers = vol ? st.volunteers : [...st.volunteers, (vol = { id: makeId('u'), name: p.name, phone: p.phone, email: p.email ?? '', area: st.org.city || 'Lagos', availability: p.availability ?? ['Any evening'], prefs: [], joined: today() })]
         return { ...st, volunteers, signups: [...st.signups, ...p.roleIds.map((roleId) => ({ id: makeId('s'), roleId, volunteerId: vol!.id, status: 'submitted' as const }))] }
       }, `${p.name} registered interest in volunteering`, 'volunteer')
-      withSbOrg((orgId) => sbAddVolunteerSignup(orgId, p))
       const roleNames = p.roleIds.map((rid) => s.vroles.find((v) => v.id === rid)?.name).filter(Boolean)
-      void syncApi('/api/volunteer-signups', 'POST', { ...p, orgEmail: s.org.email, orgName: s.org.name, roleNames })
+      runSbThenSync(
+        (orgId) => sbAddVolunteerSignup(orgId, p),
+        () => void syncApi('/api/volunteer-signups', 'POST', { ...p, orgEmail: s.org.email, orgName: s.org.name, roleNames }),
+      )
     },
     setSignup: (id: string, status: D.Signup['status']) => {
       upd((st) => ({ ...st, signups: st.signups.map((x) => (x.id === id ? { ...x, status } : x)) }))
@@ -445,14 +462,17 @@ function build(
       void syncApi(`/api/logistics/${encodeURIComponent(id)}`, 'PATCH', patch)
     },
     // ----- team / settings
-    addMember: (m: Omit<D.Member, 'id'>) => {
+    addMember: (m: Omit<D.Member, 'id'>, roleMeta?: { roleName?: string; perms?: D.Role['perms'] }) => {
       const id = makeId('m')
       const roleObj = s.roles.find((r) => r.id === m.roleId)
-      upd((st) => ({ ...st, members: [...st.members, { ...m, id }] }), `${m.name || m.email} invited to the workspace`, 'team')
-      withSbOrg((orgId) => sbAddMember(orgId, id, m, roleObj?.perms))
-      const roleName = roleObj?.name || m.roleId
+      const perms = roleMeta?.perms ?? roleObj?.perms
+      const roleName = roleMeta?.roleName || roleObj?.name || m.roleId
       const appUrl = typeof window !== 'undefined' ? window.location.origin : ''
-      void syncApi('/api/members', 'POST', { id, ...m, orgName: s.org.name, roleName, inviterName: currentUser?.name || s.org.name, appUrl })
+      upd((st) => ({ ...st, members: [...st.members, { ...m, id }] }), `${m.name || m.email} invited to the workspace`, 'team')
+      runSbThenSync(
+        (orgId) => sbAddMember(orgId, id, m, perms),
+        () => void syncApi('/api/members', 'POST', { id, ...m, orgName: s.org.name, roleName, inviterName: currentUser?.name || s.org.name, appUrl }),
+      )
     },
     updateMember: (id: string, patch: Partial<D.Member>, text?: string) => {
       const rolePerms = patch.roleId ? s.roles.find((r) => r.id === patch.roleId)?.perms : undefined
@@ -579,16 +599,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return true
   }, [])
 
+  const flushPending = useCallback(async () => {
+    if (orgPromiseRef.current) await orgPromiseRef.current.catch(() => null)
+    await sbQueueRef.current.catch(() => null)
+  }, [])
+
   const refreshWorkspace = useCallback(async () => {
     if (!isSupabaseEnabled) return
     await sbQueueRef.current.catch(() => null)
     if (orgPromiseRef.current) await orgPromiseRef.current.catch(() => null)
     let oid = sbOrgIdRef.current
+    let ctxUser: { name: string; email: string } | null = null
     if (!oid) {
       const ctx = await getAuthenticatedOrgContext().catch(() => null)
       if (ctx) {
         sbUserRef.current = true
-        setCurrentUser({ name: ctx.name, email: ctx.email })
+        ctxUser = { name: ctx.name, email: ctx.email }
         if (ctx.orgId) {
           oid = ctx.orgId
           sbOrgIdRef.current = oid
@@ -596,9 +622,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-    if (!oid) return
-    const remote = await fetchSupabaseWorkspace(oid).catch(() => null)
-    if (remote) setS(remote)
+    if (oid) {
+      const remote = await fetchSupabaseWorkspace(oid).catch(() => null)
+      if (remote) setS(remote)
+    }
+    if (ctxUser) setCurrentUser(ctxUser)
   }, [])
 
   useEffect(() => {
@@ -630,13 +658,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const hydrate = async () => {
       try {
         if (isSupabaseEnabled && supabase) {
-          if (orgPromiseRef.current) await orgPromiseRef.current
+          if (orgPromiseRef.current) await orgPromiseRef.current.catch(() => null)
+          await sbQueueRef.current.catch(() => null)
           const ctx = await getAuthenticatedOrgContext().catch(() => null)
           if (!active) return
           if (ctx) {
             sbUserRef.current = true
             setIsDemo(false)
-            setCurrentUser({ name: ctx.name, email: ctx.email })
             if (ctx.orgId) {
               sbOrgIdRef.current = ctx.orgId
               setOrgId(ctx.orgId)
@@ -647,6 +675,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               setOrgId(null)
               setS(initial())
             }
+            if (active) setCurrentUser({ name: ctx.name, email: ctx.email })
           } else {
             sbUserRef.current = false
             sbOrgIdRef.current = null
@@ -684,8 +713,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [ensureSbOrg])
 
   const store = useMemo(
-    () => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, refreshWorkspace, orgId, isDemo, authReady, currentUser, setCurrentUser),
-    [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, refreshWorkspace, orgId, isDemo, authReady, currentUser],
+    () => build(s, set, withSbOrg, makeId, wrappedEnsureSbOrg, refreshWorkspace, flushPending, orgId, isDemo, authReady, currentUser, setCurrentUser),
+    [s, set, withSbOrg, makeId, wrappedEnsureSbOrg, refreshWorkspace, flushPending, orgId, isDemo, authReady, currentUser],
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

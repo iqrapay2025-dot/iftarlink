@@ -20,7 +20,7 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: 'Public event not found' })
     }
 
-    const [{ data: org }, { data: prog }, { data: reqs }, { data: contribs }, { data: finContribs }, { data: roles }, { data: sigs }] = await Promise.all([
+    const [{ data: org }, { data: prog }, { data: reqs }, { data: contribs }, { data: finContribs }, { data: roles }] = await Promise.all([
       sb
         .from('organisations')
         .select('name, address, city, country, phone, email, timezone, currency, verification_status, bank_details')
@@ -39,8 +39,12 @@ export default async function handler(req, res) {
         .eq('event_id', eventId)
         .eq('kind', 'financial'),
       sb.from('volunteer_roles').select('id, name, description, shift_window, required_headcount, location').eq('event_id', eventId),
-      sb.from('volunteer_signups').select('role_id, status').eq('event_id', eventId),
     ])
+
+    const roleIds = (roles || []).map((r) => r.id).filter(Boolean)
+    const { data: sigs } = roleIds.length
+      ? await sb.from('volunteer_signups').select('role_id, status').in('role_id', roleIds)
+      : { data: [] }
 
     const bd = org?.bank_details && typeof org.bank_details === 'object' ? org.bank_details : {}
     const eventFlyers = bd.eventFlyers && typeof bd.eventFlyers === 'object' ? bd.eventFlyers : {}

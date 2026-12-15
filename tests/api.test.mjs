@@ -451,10 +451,10 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
     assert.equal(ws.status, 200)
     assert.equal(ws.json.org.programmeFunding.p1448.target, 5000000)
 
-    // Before verification: published events appear in iftars, but unverified/in_review orgs stay out of appeals
+    // Before verification: unverified/in_review orgs stay completely hidden from /explore (both iftars and appeals)
     const discBefore = await req('/api/public/discover')
     assert.equal(discBefore.status, 200)
-    assert.ok(Array.isArray(discBefore.json.iftars) && discBefore.json.iftars.length > 0)
+    assert.equal(discBefore.json.iftars.length, 0)
     assert.equal(discBefore.json.appeals.length, 0)
     const beforeStr = JSON.stringify(discBefore.json)
     assert.ok(!beforeStr.includes('Private Financial Donor QA'))
@@ -467,9 +467,10 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
     })
     assert.equal(verifyRes.status, 200)
 
-    // After verification: appeals include verified org events with real funding progress & zero PII
+    // After verification: both iftars and appeals include verified org events with real funding progress & zero PII
     const discAfter = await req('/api/public/discover')
     assert.equal(discAfter.status, 200)
+    assert.ok(Array.isArray(discAfter.json.iftars) && discAfter.json.iftars.length > 0)
     const e15Appeal = discAfter.json.appeals.find((a) => a.eventId === 'e15')
     assert.ok(e15Appeal, 'Verified org published event should appear in appeals')
     assert.equal(e15Appeal.verification, 'verified')

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Building2, CheckCircle2, ExternalLink, Flag, Landmark, Lock, Mail, MapPin, Phone, RefreshCw, ShieldCheck, XCircle } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Logo, Modal, PageHeader, SearchInput, Segmented, Stat, StatusBadge, Tabs, Textarea, useToast } from '../components/ui'
+import { Bell, Building2, CheckCircle2, ExternalLink, Flag, Landmark, Lock, Mail, MapPin, Phone, RefreshCw, ShieldCheck, XCircle } from 'lucide-react'
+import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Logo, Modal, PageHeader, SearchInput, Segmented, Stat, StatusBadge, Tabs, Textarea, Toggle, useToast } from '../components/ui'
 import { fmtDate } from '../lib/data'
 import { Link } from '../lib/router'
+import { disableAdminPush, enableAdminPush, getCurrentPushSubscription, getStoredPushAudience, isIosSafariWithoutStandalone, isPushSupported, sendAdminTestPush } from '../lib/push'
 import { supabase } from '../lib/supabase'
 import { checkAccountNameMatch, safeHttpUrl, safeImageSrc, type VerificationProof } from '../lib/trust'
 
@@ -95,6 +96,58 @@ export function AdminPage() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [rejectTarget, setRejectTarget] = useState<AdminOrg | null>(null)
   const [rejectReason, setRejectReason] = useState('')
+  const [pushSupported] = useState(() => isPushSupported())
+  const [iosNeedsInstall] = useState(() => isIosSafariWithoutStandalone())
+  const [adminPushOn, setAdminPushOn] = useState(false)
+  const [adminPushBusy, setAdminPushBusy] = useState(false)
+  const [testingAdminPush, setTestingAdminPush] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    if (!pushSupported) return
+    void getCurrentPushSubscription().then((sub) => {
+      if (!active) return
+      const granted = Boolean(sub && typeof Notification !== 'undefined' && Notification.permission === 'granted')
+      setAdminPushOn(granted && getStoredPushAudience() === 'admin')
+    })
+    return () => { active = false }
+  }, [pushSupported])
+
+  const toggleAdminPush = async (wantOn: boolean) => {
+    setAdminPushBusy(true)
+    try {
+      if (wantOn) {
+        const res = await enableAdminPush(adminKey || undefined)
+        if (res.ok) {
+          setAdminPushOn(true)
+          toast('Admin push alerts enabled on this device')
+        } else {
+          setAdminPushOn(false)
+          toast(res.error || 'Could not enable admin push alerts', 'error')
+        }
+      } else {
+        await disableAdminPush(adminKey || undefined)
+        setAdminPushOn(false)
+        toast('Admin push alerts turned off on this device')
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not update admin push alerts', 'error')
+    } finally {
+      setAdminPushBusy(false)
+    }
+  }
+
+  const runAdminPushTest = async () => {
+    setTestingAdminPush(true)
+    try {
+      const res = await sendAdminTestPush(adminKey || undefined)
+      toast(`Admin test notification sent (${res.sent} device${res.sent === 1 ? '' : 's'})`)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Admin test push failed', 'error')
+    } finally {
+      setTestingAdminPush(false)
+    }
+  }
 
   const adminFetch = useCallback(
     async (url: string, init: RequestInit = {}, overrideKey?: string) => {
@@ -310,6 +363,43 @@ export function AdminPage() {
               <Stat label="Published events" value={data.stats.publishedEvents} sub="Live public pages" />
               <Stat label="Open reports" value={data.stats.openReports} sub="Community flags" tone={data.stats.openReports > 0 ? 'warn' : undefined} />
             </div>
+
+            <Card className="p-4 sm:p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2 font-semibold text-sm text-ink">
+                    <Bell size={16} className="text-pine-700 shrink-0" />
+                    <span>Admin submission push alerts</span>
+                  </div>
+                  <p className="text-xs text-muted">
+                    {iosNeedsInstall
+                      ? 'On iPhone/iPad Safari, tap Share → Add to Home Screen first to enable admin push alerts.'
+                      : 'Get notified immediately on this device when a mosque registers or submits verification for review.'}
+                  </p>
+                </div>
+                {pushSupported && !iosNeedsInstall && (
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    <div className={adminPushBusy ? 'opacity-70 pointer-events-none' : ''}>
+                      <Toggle
+                        checked={adminPushOn}
+                        onChange={(v) => { void toggleAdminPush(v) }}
+                        label={adminPushOn ? 'Alerts on' : 'Enable alerts'}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      loading={testingAdminPush}
+                      disabled={!adminPushOn || adminPushBusy}
+                      onClick={() => { void runAdminPushTest() }}
+                    >
+                      Send test alert
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </Card>
 
             <Tabs
               value={tab}

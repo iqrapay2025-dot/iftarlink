@@ -236,7 +236,49 @@ db.exec(`
     detail TEXT DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id TEXT PRIMARY KEY,
+    audience TEXT NOT NULL DEFAULT 'organiser',
+    user_id TEXT,
+    org_id TEXT,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    user_agent TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
 `)
+
+// Safe SQLite migration if push_subscriptions was created earlier without audience / nullable user_id
+try {
+  const cols = db.prepare('PRAGMA table_info(push_subscriptions)').all()
+  const hasAudience = cols.some((c) => c.name === 'audience')
+  const strictUser = cols.some((c) => c.name === 'user_id' && c.notnull === 1)
+  if (!hasAudience || strictUser) {
+    db.exec(`
+      ALTER TABLE push_subscriptions RENAME TO push_subscriptions_old;
+      CREATE TABLE push_subscriptions (
+        id TEXT PRIMARY KEY,
+        audience TEXT NOT NULL DEFAULT 'organiser',
+        user_id TEXT,
+        org_id TEXT,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent TEXT DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO push_subscriptions (id, audience, user_id, org_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
+      SELECT id, 'organiser', user_id, org_id, endpoint, p256dh, auth, user_agent, created_at, updated_at FROM push_subscriptions_old;
+      DROP TABLE push_subscriptions_old;
+    `)
+  }
+} catch {
+  // Ignore migration errors on fresh databases
+}
 
 export function withTx(fn) {
   db.exec('BEGIN IMMEDIATE')

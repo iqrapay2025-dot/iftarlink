@@ -635,3 +635,43 @@ CREATE POLICY "Org members manage verification-docs"
     AND (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
     AND public.is_org_member(((storage.foldername(name))[1])::uuid)
   );
+
+-- ============================================================================
+-- 9. Web Push Notification Subscriptions (Organisers, Community & Admin)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  audience text NOT NULL DEFAULT 'organiser' CHECK (audience IN ('organiser', 'community', 'admin')),
+  user_id uuid REFERENCES profiles(id) ON DELETE CASCADE,
+  organisation_id uuid REFERENCES organisations(id) ON DELETE CASCADE,
+  endpoint text NOT NULL UNIQUE,
+  p256dh text NOT NULL,
+  auth text NOT NULL,
+  user_agent text DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS audience text NOT NULL DEFAULT 'organiser';
+ALTER TABLE push_subscriptions ALTER COLUMN user_id DROP NOT NULL;
+ALTER TABLE push_subscriptions ALTER COLUMN organisation_id DROP NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_audience ON push_subscriptions (audience);
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_org ON push_subscriptions (organisation_id);
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions (user_id);
+
+ALTER TABLE push_subscriptions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users manage own push subscriptions" ON push_subscriptions;
+CREATE POLICY "Users manage own push subscriptions"
+  ON push_subscriptions FOR ALL
+  TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (
+    user_id = auth.uid()
+    AND (organisation_id IS NULL OR is_org_member(organisation_id))
+  );
+
+GRANT ALL ON push_subscriptions TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON push_subscriptions TO authenticated;
