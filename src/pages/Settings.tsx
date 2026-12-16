@@ -6,7 +6,7 @@ import { useStore } from '../lib/store'
 import { resolvePrivateAssetUrl, syncApi, uploadOrgAsset } from '../lib/api'
 import { MODULES, fmtDate } from '../lib/data'
 import { geocodeAddressOnce, NIGERIAN_STATES, normalizeNigerianState, parseCoordsFromMapsUrl } from '../lib/locations'
-import { disablePushNotifications, enablePushNotifications, getCurrentPushSubscription, isIosSafariWithoutStandalone, isPushSupported, sendTestPushNotification } from '../lib/push'
+import { disablePushNotifications, enablePushNotifications, getCurrentPushSubscription, getStoredPushAudience, isIosSafariWithoutStandalone, isPushSupported, sendTestPushNotification } from '../lib/push'
 import { checkAccountNameMatch } from '../lib/trust'
 
 function Profile() {
@@ -496,7 +496,9 @@ function Notifications() {
     let active = true
     if (!pushSupported) return
     void getCurrentPushSubscription().then((sub) => {
-      if (active) setPushEnabled(Boolean(sub && typeof Notification !== 'undefined' && Notification.permission === 'granted'))
+      if (!active) return
+      const granted = Boolean(sub && typeof Notification !== 'undefined' && Notification.permission === 'granted')
+      setPushEnabled(granted && getStoredPushAudience() === 'organiser')
     })
     return () => { active = false }
   }, [pushSupported])
@@ -527,7 +529,7 @@ function Notifications() {
           toast(res.error || 'Could not enable push notifications', 'error')
         }
       } else {
-        await disablePushNotifications()
+        await disablePushNotifications(true)
         setPushEnabled(false)
         setPushFeedback({ tone: 'info', text: 'Push notifications turned off for this device.' })
         toast('Push notifications turned off for this device')
@@ -606,13 +608,13 @@ function Notifications() {
           {pushFeedback && <Alert tone={pushFeedback.tone}>{pushFeedback.text}</Alert>}
         </div>
       </Card>
-      <Card><CardHeader title="Email notifications" desc="Sent via Brevo to your official organisation email when pledges, volunteers, or team invites occur." />
+      <Card><CardHeader title="Email notifications" desc="Sent via Brevo to your official organisation email and all active or invited committee members." />
         <div className="space-y-5 divide-y divide-sand-200 [&>*:not(:first-child)]:pt-5">
-          <Toggle checked={s.pledge} onChange={set('pledge')} label="New pledges" desc="When someone pledges food or supplies on a public page." />
-          <Toggle checked={s.volunteer} onChange={set('volunteer')} label="New volunteer sign-ups" />
-          <Toggle checked={s.late} onChange={set('late')} label="Late or at-risk deliveries and tasks" />
-          <Toggle checked={s.change} onChange={set('change')} label="Requests to change or withdraw a commitment" desc="Recommended. These need an alternative arrangement." />
-          <Toggle checked={s.digest} onChange={set('digest')} label="Daily readiness summary" desc={`Each morning at 8:00 AM (${st.org.timezone || 'Africa/Lagos'}).`} />
+          <Toggle checked={s.pledge} onChange={set('pledge')} label="New food pledges & money donations" desc="When a supporter pledges items or logs a bank transfer on a public page." />
+          <Toggle checked={s.volunteer} onChange={set('volunteer')} label="New volunteer sign-ups" desc="When someone applies to join an iftar shift." />
+          <div className="pt-4">
+            <Alert tone="info">Verification updates and committee invitations are always emailed automatically to keep everyone aligned.</Alert>
+          </div>
         </div></Card>
       <Card><CardHeader title="WhatsApp" />
         <p className="text-sm text-muted">Automatic WhatsApp reminders are not enabled yet. Use the ready-made WhatsApp share links on each event page.</p>

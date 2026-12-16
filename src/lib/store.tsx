@@ -207,9 +207,18 @@ function build(
       return newId
     },
     updateContribution: (id: string, patch: Partial<D.Contribution>, text?: string) => {
+      const old = s.contributions.find((c) => c.id === id)
       upd((st) => ({ ...st, contributions: st.contributions.map((c) => (c.id === id ? { ...c, ...patch } : c)) }), text, 'receipt')
-      withSbOrg((orgId) => sbUpdateContribution(orgId, id, patch))
-      void syncApi(`/api/contributions/${encodeURIComponent(id)}`, 'PATCH', { ...patch, activityText: text })
+      const confirmedNow = patch.status === 'confirmed' && old?.status !== 'confirmed'
+      runSbThenSync(
+        (orgId) => sbUpdateContribution(orgId, id, patch),
+        () => {
+          void syncApi(`/api/contributions/${encodeURIComponent(id)}`, 'PATCH', { ...patch, activityText: text })
+          if (confirmedNow) {
+            void syncApi('/api/donor-notify', 'POST', { recordId: id, kind: 'pledge_confirmed' })
+          }
+        },
+      )
     },
     recordReceipt: (id: string, qty: number) => {
       const c = s.contributions.find((x) => x.id === id)
@@ -220,8 +229,13 @@ function build(
       const nextStatus = c.status === 'submitted' ? 'confirmed' : c.status
       const itemLabel = r ? `${qty} ${r.unit} of ${r.item} for ${s.events.find((e) => e.id === r.eventId)?.name ?? 'event'}` : `${qty} units`
       upd((st) => ({ ...st, contributions: st.contributions.map((x) => (x.id === id ? { ...x, received: nextRec, qty: nextQty, status: nextStatus } : x)) }), `Recorded receipt of ${itemLabel}`, 'receipt')
-      withSbOrg((orgId) => sbUpdateContribution(orgId, id, { received: nextRec, qty: nextQty, status: nextStatus }))
-      void syncApi(`/api/contributions/${encodeURIComponent(id)}/receipt`, 'POST', { qty })
+      runSbThenSync(
+        (orgId) => sbUpdateContribution(orgId, id, { received: nextRec, qty: nextQty, status: nextStatus }),
+        () => {
+          void syncApi(`/api/contributions/${encodeURIComponent(id)}/receipt`, 'POST', { qty })
+          void syncApi('/api/donor-notify', 'POST', { recordId: id, kind: 'pledge_received', summary: itemLabel })
+        },
+      )
     },
     addRequirement: (r: Omit<D.Requirement, 'id'>) => {
       const id = makeId('r')
@@ -252,9 +266,18 @@ function build(
       )
     },
     updateFinancial: (id: string, patch: Partial<D.Financial>) => {
+      const old = s.financials.find((f) => f.id === id)
       upd((st) => ({ ...st, financials: st.financials.map((f) => (f.id === id ? { ...f, ...patch } : f)) }), patch.status === 'received' ? 'Expected contribution confirmed as received' : undefined, 'money')
-      withSbOrg((orgId) => sbUpdateFinancial(orgId, id, patch))
-      void syncApi(`/api/financials/${encodeURIComponent(id)}`, 'PATCH', patch)
+      const receivedNow = patch.status === 'received' && old?.status !== 'received'
+      runSbThenSync(
+        (orgId) => sbUpdateFinancial(orgId, id, patch),
+        () => {
+          void syncApi(`/api/financials/${encodeURIComponent(id)}`, 'PATCH', patch)
+          if (receivedNow) {
+            void syncApi('/api/donor-notify', 'POST', { recordId: id, kind: 'financial_received' })
+          }
+        },
+      )
     },
     // ----- sponsorships
     addSponsorship: (sp: Omit<D.Sponsorship, 'id'>) => {
@@ -327,17 +350,24 @@ function build(
         requirements: [...st.requirements, ...copied],
         vroles: [...st.vroles, ...rolesCopied],
       }), `Event created: ${e.name}`, 'event')
-      withSbOrg(async (orgId) => {
-        await sbAddEvent(orgId, id, e)
-        if (e.flyerUrl || nextEventFunding) {
-          await sbUpdateOrg(orgId, {
-            ...(e.flyerUrl ? { eventFlyers: nextEventFlyers } : {}),
-            ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
-          })
-        }
-        for (const r of copied) await sbAddRequirement(orgId, r.id, r)
-        for (const vr of rolesCopied) await sbAddVRole(orgId, vr.id, vr)
-      })
+      runSbThenSync(
+        async (orgId) => {
+          await sbAddEvent(orgId, id, e)
+          if (e.flyerUrl || nextEventFunding) {
+            await sbUpdateOrg(orgId, {
+              ...(e.flyerUrl ? { eventFlyers: nextEventFlyers } : {}),
+              ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
+            })
+          }
+          for (const r of copied) await sbAddRequirement(orgId, r.id, r)
+          for (const vr of rolesCopied) await sbAddVRole(orgId, vr.id, vr)
+        },
+        () => {
+          if (e.status === 'published' && s.org.verification === 'verified') {
+            void syncApi('/api/event-published-notify', 'POST', { eventId: id })
+          }
+        },
+      )
       void syncApi('/api/events', 'POST', { event: { ...e, id }, copyFrom, copyRoles, copyReqs })
       if ((e.flyerUrl || nextEventFunding) && import.meta.env.DEV) {
         void syncApi('/api/org', 'PATCH', {
@@ -378,15 +408,23 @@ function build(
             : st.org,
         events: st.events.map((e) => (e.id === id ? { ...e, ...patch } : e)),
       }), `${old.name} updated${affected ? `. ${affected} pledges flagged for review` : ''}`, 'event')
-      withSbOrg(async (orgId) => {
-        await sbUpdateEvent(orgId, id, patch)
-        if (nextEventFlyers || nextEventFunding) {
-          await sbUpdateOrg(orgId, {
-            ...(nextEventFlyers ? { eventFlyers: nextEventFlyers } : {}),
-            ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
-          })
-        }
-      })
+      const publishedNow = old.status !== 'published' && patch.status === 'published' && s.org.verification === 'verified'
+      runSbThenSync(
+        async (orgId) => {
+          await sbUpdateEvent(orgId, id, patch)
+          if (nextEventFlyers || nextEventFunding) {
+            await sbUpdateOrg(orgId, {
+              ...(nextEventFlyers ? { eventFlyers: nextEventFlyers } : {}),
+              ...(nextEventFunding ? { eventFunding: nextEventFunding } : {}),
+            })
+          }
+        },
+        () => {
+          if (publishedNow) {
+            void syncApi('/api/event-published-notify', 'POST', { eventId: id })
+          }
+        },
+      )
       void syncApi(`/api/events/${encodeURIComponent(id)}`, 'PATCH', patch)
       if ((nextEventFlyers || nextEventFunding) && import.meta.env.DEV) {
         void syncApi('/api/org', 'PATCH', {

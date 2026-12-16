@@ -25,6 +25,8 @@ import pushCommunitySubscribeHandler from '../server/handlers/push-community-sub
 import pushCommunityUnsubscribeHandler from '../server/handlers/push-community-unsubscribe.mjs'
 import pushAdminHandler from '../server/handlers/push-admin.mjs'
 import adminNotifyHandler from '../server/handlers/admin-notify.mjs'
+import donorNotifyHandler from '../server/handlers/donor-notify.mjs'
+import eventPublishedNotifyHandler from '../server/handlers/event-published-notify.mjs'
 
 export default async function handler(req, res) {
   const parsedUrl = new URL(req.url || '/', 'http://localhost')
@@ -57,6 +59,8 @@ export default async function handler(req, res) {
     return pushAdminHandler(req, res)
   }
   if (pathname === '/api/admin-notify') return adminNotifyHandler(req, res)
+  if (pathname === '/api/donor-notify') return donorNotifyHandler(req, res)
+  if (pathname === '/api/event-published-notify') return eventPublishedNotifyHandler(req, res)
   if (pathname === '/api/contact') return contactHandler(req, res)
   if (pathname === '/api/members') return membersHandler(req, res)
   if (pathname === '/api/contributions') return contributionsHandler(req, res)

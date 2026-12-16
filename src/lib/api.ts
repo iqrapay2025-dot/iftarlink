@@ -42,6 +42,8 @@ const PROD_EMAIL_ENDPOINTS = new Set([
   '/api/volunteer-signups',
   '/api/verification-endorsement',
   '/api/admin-notify',
+  '/api/donor-notify',
+  '/api/event-published-notify',
 ])
 
 export function syncApi(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) {

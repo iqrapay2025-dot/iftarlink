@@ -1,6 +1,7 @@
 import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
-import { sendPledgeNotificationEmail } from '../email.mjs'
-import { sendPushToOrg } from '../push.mjs'
+import { sendDonorThankYouEmail, sendPledgeNotificationEmail } from '../email.mjs'
+import { getOrgNotificationRecipients } from '../orgRecipients.mjs'
+import { isOrgPrefEnabled, sendPushToOrg } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
@@ -71,19 +72,36 @@ export default async function handler(req, res) {
     }
 
     const { data: org } = await sb.from('organisations').select('name, email').eq('id', reqRow.organisation_id).maybeSingle()
-    await sendPledgeNotificationEmail({
-      orgEmail: org?.email,
-      orgName: org?.name,
-      eventName: evRow.name,
-      item: reqRow.item,
-      qty,
-      unit: reqRow.unit,
-      donorName: who,
-      donorPhone: phone || email,
-      delivery,
-      source: 'public',
-      appUrl: getOrigin(req),
-    })
+    const appUrl = getOrigin(req)
+    const eventUrl = `${appUrl.replace(/\/+$/, '')}/e/${encodeURIComponent(eventId)}`
+    if (await isOrgPrefEnabled(reqRow.organisation_id, 'pledge')) {
+      const recipients = await getOrgNotificationRecipients(reqRow.organisation_id, org?.email)
+      await sendPledgeNotificationEmail({
+        orgEmail: recipients,
+        orgName: org?.name,
+        eventName: evRow.name,
+        item: reqRow.item,
+        qty,
+        unit: reqRow.unit,
+        donorName: who,
+        donorPhone: phone || email,
+        delivery,
+        source: 'public',
+        appUrl,
+      })
+    }
+
+    if (email) {
+      await sendDonorThankYouEmail({
+        toEmail: email,
+        donorName: who,
+        orgName: org?.name,
+        eventName: evRow.name,
+        kind: 'item',
+        summary: `${qty} ${reqRow.unit} of ${reqRow.item} (${delivery})`,
+        appUrl: eventUrl,
+      })
+    }
 
     await sendPushToOrg(reqRow.organisation_id, {
       prefKey: 'pledge',

@@ -566,4 +566,118 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
       else process.env.IFTARLINK_DISABLE_EMAIL = prevDisable
     }
   })
+
+  it('11. Committee-wide email fanout deduplication & branded donor thank-you / confirmation emails', async () => {
+    process.env.IFTARLINK_DB_PATH = dbPath
+    const { db, seedIfEmpty } = await import('../server/db.mjs')
+    seedIfEmpty()
+    const { getOrgNotificationRecipients } = await import('../server/orgRecipients.mjs')
+    const { sendDonorConfirmedEmail, sendDonorThankYouEmail, sendPledgeNotificationEmail } = await import('../server/email.mjs')
+
+    const orgRow = db.prepare('SELECT id, email FROM organisations LIMIT 1').get()
+    assert.ok(orgRow?.id)
+
+    db.prepare(
+      `INSERT OR IGNORE INTO organisation_members (id, org_id, name, email, role_id, status) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run('m_qa_active', orgRow.id, 'Committee Member', 'committee.qa@example.org', 'member', 'active')
+    db.prepare(
+      `INSERT OR IGNORE INTO organisation_members (id, org_id, name, email, role_id, status) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run('m_qa_invited', orgRow.id, 'Treasurer', 'treasurer.qa@example.org', 'lead', 'invited')
+    db.prepare(
+      `INSERT OR IGNORE INTO organisation_members (id, org_id, name, email, role_id, status) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run('m_qa_suspended', orgRow.id, 'Suspended User', 'suspended.qa@example.org', 'member', 'suspended')
+
+    const recipients = await getOrgNotificationRecipients(orgRow.id, orgRow.email?.toUpperCase())
+    const emails = recipients.map((r) => r.email.toLowerCase())
+    assert.ok(emails.includes('committee.qa@example.org'))
+    assert.ok(emails.includes('treasurer.qa@example.org'))
+    assert.ok(!emails.includes('suspended.qa@example.org'))
+    assert.equal(emails.length, new Set(emails).size, 'recipients must be deduplicated case-insensitively')
+
+    const origFetch = global.fetch
+    const prevKey = process.env.BREVO_API_KEY
+    const prevSender = process.env.BREVO_SENDER_EMAIL
+    const prevDisable = process.env.IFTARLINK_DISABLE_EMAIL
+    const sentBodies = []
+    try {
+      process.env.BREVO_API_KEY = 'test-key'
+      process.env.BREVO_SENDER_EMAIL = 'noreply@iftarlink.org'
+      process.env.IFTARLINK_DISABLE_EMAIL = '0'
+      global.fetch = async (_url, init) => {
+        sentBodies.push(JSON.parse(init.body))
+        return new Response(JSON.stringify({ messageId: 'msg_test' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+
+      await sendPledgeNotificationEmail({
+        orgEmail: recipients,
+        orgName: 'Masjid Al-Noor',
+        eventName: 'Night 20',
+        item: 'Dates',
+        qty: 3,
+        unit: 'cartons',
+        donorName: 'Umar',
+      })
+      await sendDonorThankYouEmail({
+        toEmail: 'donor@example.org',
+        donorName: 'Umar',
+        orgName: 'Masjid Al-Noor',
+        eventName: 'Night 20',
+        kind: 'financial',
+        summary: '₦25,000 (Bank transfer)',
+        appUrl: 'https://iftarlink.vercel.app/e/demo',
+      })
+      await sendDonorConfirmedEmail({
+        toEmail: 'donor@example.org',
+        donorName: 'Umar',
+        orgName: 'Masjid Al-Noor',
+        eventName: 'Night 20',
+        kind: 'financial_received',
+        summary: '₦25,000',
+        appUrl: 'https://iftarlink.vercel.app/e/demo',
+      })
+
+      assert.equal(sentBodies.length, 3)
+      assert.ok(sentBodies[0].to.some((t) => t.email === 'committee.qa@example.org'))
+      assert.ok(sentBodies[0].to.some((t) => t.email === 'treasurer.qa@example.org'))
+      assert.ok(!sentBodies[0].to.some((t) => t.email === 'suspended.qa@example.org'))
+      assert.ok(sentBodies[1].htmlContent.includes('Jazakumullahu khayran'))
+      assert.ok(sentBodies[2].htmlContent.includes('Funds received &amp; confirmed'))
+      for (const payload of sentBodies) {
+        assert.ok(payload.htmlContent.includes('<img src="https://iftarlink.vercel.app/logo-dark.png"'))
+      }
+    } finally {
+      global.fetch = origFetch
+      if (prevKey === undefined) delete process.env.BREVO_API_KEY
+      else process.env.BREVO_API_KEY = prevKey
+      if (prevSender === undefined) delete process.env.BREVO_SENDER_EMAIL
+      else process.env.BREVO_SENDER_EMAIL = prevSender
+      if (prevDisable === undefined) delete process.env.IFTARLINK_DISABLE_EMAIL
+      else process.env.IFTARLINK_DISABLE_EMAIL = prevDisable
+    }
+  })
+
+  it('12. Community push cooldown and verified-only gating on event publish notify', async () => {
+    const { shouldSendCommunityEventPush } = await import('../server/handlers/event-published-notify.mjs')
+    const now = Date.UTC(2026, 11, 16, 12, 0, 0)
+    assert.equal(shouldSendCommunityEventPush(null, now), true)
+    assert.equal(shouldSendCommunityEventPush(new Date(now - 2 * 60 * 60 * 1000).toISOString(), now), false)
+    assert.equal(shouldSendCommunityEventPush(new Date(now - 13 * 60 * 60 * 1000).toISOString(), now), true)
+
+    const unauth = await req('/api/event-published-notify', {
+      method: 'POST',
+      body: { eventId: 'e13' },
+    })
+    assert.equal(unauth.status, 401)
+
+    const notifyRes = await req('/api/event-published-notify', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { eventId: 'e13' },
+    })
+    assert.equal(notifyRes.status, 200)
+    assert.equal(notifyRes.json.ok, true)
+  })
 })

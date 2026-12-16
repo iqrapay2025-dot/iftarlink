@@ -1,6 +1,7 @@
 import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
 import { sendVolunteerNotificationEmail } from '../email.mjs'
-import { sendPushToOrg } from '../push.mjs'
+import { getOrgNotificationRecipients } from '../orgRecipients.mjs'
+import { isOrgPrefEnabled, sendPushToOrg } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
@@ -63,15 +64,19 @@ export default async function handler(req, res) {
       // Activity log failure should not block signup response
     }
 
-    await sendVolunteerNotificationEmail({
-      orgEmail: org?.email,
-      orgName: org?.name,
-      volunteerName: name,
-      volunteerPhone: phone,
-      volunteerEmail: email,
-      roleNames: validRoles.map((r) => r.name),
-      appUrl: getOrigin(req),
-    })
+    const orgAllowed = await isOrgPrefEnabled(evRow.organisation_id, 'volunteer')
+    const recipients = orgAllowed ? await getOrgNotificationRecipients(evRow.organisation_id, org?.email) : []
+    if (orgAllowed || email) {
+      await sendVolunteerNotificationEmail({
+        orgEmail: recipients,
+        orgName: org?.name,
+        volunteerName: name,
+        volunteerPhone: phone,
+        volunteerEmail: email,
+        roleNames: validRoles.map((r) => r.name),
+        appUrl: getOrigin(req),
+      })
+    }
 
     await sendPushToOrg(evRow.organisation_id, {
       prefKey: 'volunteer',

@@ -220,7 +220,7 @@ async function findSubscriptionByEndpoint(endpoint, audience) {
   return db.prepare('SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE endpoint = ?').all(clean)
 }
 
-async function isOrgPrefEnabled(orgId, prefKey) {
+export async function isOrgPrefEnabled(orgId, prefKey) {
   if (!prefKey) return true
   const sb = getSupabaseAdmin()
   if (sb) {

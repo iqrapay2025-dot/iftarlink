@@ -1,0 +1,12 @@
+IFTARLINK PRIMARY FONT: Plus Jakarta Sans
+Google Fonts Link: https://fonts.google.com/specimen/Plus+Jakarta+Sans
+
+Weights used across the website & marketing assets:
+- 400 Regular  -> body paragraphs, captions, helper copy
+- 500 Medium   -> labels, form inputs, navigation
+- 600 SemiBold -> subheadings, cards, buttons
+- 700 Bold     -> section titles, stats, badges
+- 800 ExtraBold -> hero headlines, main flyer hooks
+
+Heading tracking (letter-spacing): -0.025em
+Body line-height: 1.5

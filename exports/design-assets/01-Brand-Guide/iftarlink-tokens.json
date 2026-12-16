@@ -1,0 +1,67 @@
+{
+  "brand": {
+    "name": "IftarLink",
+    "website": "https://iftarlink.vercel.app",
+    "email": "iftarlink@gmail.com",
+    "social": {
+      "instagram": "@iftarlink",
+      "x": "@iftarlink"
+    }
+  },
+  "fonts": {
+    "primary": "Plus Jakarta Sans",
+    "weights": [
+      400,
+      500,
+      600,
+      700,
+      800
+    ],
+    "headingLetterSpacing": "-0.025em",
+    "googleFontsUrl": "https://fonts.google.com/specimen/Plus+Jakarta+Sans"
+  },
+  "colors": {
+    "brandPine": {
+      "pine950": "#071d17",
+      "pine900": "#0b2b23",
+      "pine800": "#0d3a2d",
+      "pine700": "#0f5a3c",
+      "pine600": "#17714a",
+      "pine500": "#1f8a5b",
+      "pine100": "#d6eee1",
+      "pine50": "#eaf5ee"
+    },
+    "accents": {
+      "gold400LimePrimaryAccent": "#d3f564",
+      "gold100SoftLime": "#e6f8a6",
+      "gold50PaleLime": "#f5fdd9",
+      "mintHighlight": "#86f0b4",
+      "gold500OliveText": "#5c7a08",
+      "gold700DarkOlive": "#465f04"
+    },
+    "surfacesAndBorders": {
+      "ivory50CardTint": "#f5f8ea",
+      "ivory100PageBackground": "#e9eed8",
+      "ivory200SubtleFill": "#dfe6c9",
+      "sand200CardBorder": "#d8dfc2",
+      "sand300StrongBorder": "#c3cca6",
+      "white": "#ffffff"
+    },
+    "textAndSemantic": {
+      "inkPrimary": "#0d1f19",
+      "mutedSecondary": "#4b5a52",
+      "faintCaption": "#78857d",
+      "clay600Alert": "#b03f2d",
+      "clay50Tint": "#fbece8",
+      "sky700Info": "#1f5a86",
+      "sky50Tint": "#dff0fd"
+    }
+  },
+  "radii": {
+    "sm": "8px",
+    "md": "12px",
+    "lg": "18px",
+    "xl": "26px",
+    "pill": "9999px"
+  }
+}

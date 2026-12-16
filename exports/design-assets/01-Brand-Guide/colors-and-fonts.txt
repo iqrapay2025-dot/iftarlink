@@ -1,0 +1,67 @@
+========================================================
+IFTARLINK — DESIGNER BRAND KIT & FLYER REFERENCE
+========================================================
+
+1. FONTS
+--------
+Primary & Display Font: Plus Jakarta Sans (Google Fonts — free & open source)
+TTF files included in 03-Fonts/ folder.
+- Hero Headlines: ExtraBold (800) or Bold (700), tight letter-spacing (-2.5% / -0.025em)
+- Subheadings & Buttons: SemiBold (600)
+- Body Copy: Regular (400) or Medium (500)
+Download URL: https://fonts.google.com/specimen/Plus+Jakarta+Sans
+
+2. COLOR PALETTE (HEX CODES)
+----------------------------
+PRIMARY BRAND GREENS (Dark Backgrounds, Headers, Primary Buttons)
+- Pine 900 (Main Dark Green) : #0B2B23  (RGB: 11, 43, 35)
+- Pine 950 (Deepest Pine)    : #071D17  (RGB: 7, 29, 23)
+- Pine 800 (Gradient Green)  : #0D3A2D  (RGB: 13, 58, 45)
+- Pine 700 (Hover / Badge)   : #0F5A3C  (RGB: 15, 90, 60)
+- Pine 600 (Active Green)    : #17714A  (RGB: 23, 113, 74)
+- Pine 500 (Progress Fill)   : #1F8A5B  (RGB: 31, 138, 91)
+- Pine 100 (Soft Mint Fill)  : #D6EEE1  (RGB: 214, 238, 225)
+- Pine 50  (Very Light Mint) : #EAF5EE  (RGB: 234, 245, 238)
+
+SIGNATURE ACCENTS (CTAs, Highlights, Badges on Dark Green)
+- Gold 400 (Brand Lime)      : #D3F564  (RGB: 211, 245, 100)  <-- Main highlight / CTA color!
+- Mint (Light Green Accent)  : #86F0B4  (RGB: 134, 240, 180)
+- Gold 100 (Soft Lime Tint)  : #E6F8A6  (RGB: 230, 248, 166)
+- Gold 50  (Pale Lime Tint)  : #F5FDD9  (RGB: 245, 253, 217)
+- Gold 500 (Dark Olive Text) : #5C7A08  (RGB: 92, 122, 8)
+- Gold 700 (Olive Badge Text): #465F04  (RGB: 70, 95, 4)
+
+WARM IVORY & SAND NEUTRALS (Light Flyer Backgrounds & Borders)
+- White                      : #FFFFFF  (RGB: 255, 255, 255)
+- Ivory 50  (Card Surface)   : #F5F8EA  (RGB: 245, 248, 234)
+- Ivory 100 (Main Page Bg)   : #E9EED8  (RGB: 233, 238, 216)
+- Ivory 200 (Soft Pill Bg)   : #DFE6C9  (RGB: 223, 230, 201)
+- Sand 200  (Card Border)    : #D8DFC2  (RGB: 216, 223, 194)
+- Sand 300  (Strong Border)  : #C3CCA6  (RGB: 195, 204, 166)
+
+TEXT & SEMANTIC COLORS
+- Ink (Main Body/Heading)    : #0D1F19  (RGB: 13, 31, 25)
+- Muted (Subtitles)          : #4B5A52  (RGB: 75, 90, 82)
+- Faint (Captions/Dates)     : #78857D  (RGB: 120, 133, 125)
+- Clay 600 (Warning/Alert)   : #B03F2D  (RGB: 176, 63, 45)
+- Sky 700  (Info Text)       : #1F5A86  (RGB: 31, 90, 134)
+
+3. LOGO USAGE RULES (See 02-Logos-and-Icons/)
+---------------------------------------------
+- On DARK backgrounds (#0B2B23, #071D17, #0D3A2D): ALWAYS use iftarlink-logo-for-dark-backgrounds.png (white/lime wordmark).
+- On LIGHT backgrounds (#FFFFFF, #F5F8EA, #E9EED8): ALWAYS use iftarlink-logo-for-light-backgrounds.png (dark pine wordmark).
+- Never stretch, rotate, or recolor the logo. Keep generous clear space around it.
+- Note on illustrations: All human figures in IftarLink illustrations are intentionally eyeless (no eyes drawn). Please keep that clean visual style on flyers if using illustrations.
+
+4. OFFICIAL LINKS & FLYER COPY POINTS
+-------------------------------------
+- Website: https://iftarlink.vercel.app
+- Organiser Signup: https://iftarlink.vercel.app/signup
+- Contact Email: iftarlink@gmail.com
+- Instagram & X: @iftarlink
+
+Key points to highlight on flyers:
+- Free for mosques, MSAs & Ramadan committees
+- ₦0 platform fees — donations go straight to your mosque's bank account
+- Track food pledges, money goals & volunteers in one link
+- Verified pages appear on Explore so nearby supporters can donate or attend

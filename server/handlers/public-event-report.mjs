@@ -1,5 +1,6 @@
 import { checkRateLimit, parseBody } from './_auth.mjs'
 import { sendBrevoEmail } from '../email.mjs'
+import { sendPushToAdmins } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 function esc(v) {
@@ -43,6 +44,13 @@ export default async function handler(req, res) {
         text: `Report for event ${eventId}\nReason: ${reason}\nDetail: ${detail || 'None'}`,
       })
     }
+
+    await sendPushToAdmins({
+      title: 'Public page reported',
+      body: `Reason: ${reason}${detail ? ` — ${detail}` : ''}`,
+      url: '/admin',
+      tag: `report-${eventId}`,
+    })
 
     return res.status(201).json({ ok: true })
   } catch (err) {

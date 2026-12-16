@@ -178,7 +178,7 @@ export function SiteLayout({ path, children }: { path: string; children: ReactNo
   return (
     <div className="bg-ivory-100 min-h-screen p-0 sm:p-5 lg:p-8">
       <SiteNav path={path} />
-      <div className="max-w-295 mx-auto sm:rounded-xl overflow-hidden bg-white sm:shadow-pop">{children}<SiteFooter /></div>
+      <div className="max-w-295 mx-auto sm:rounded-xl overflow-hidden bg-white sm:shadow-pop"><main id="main">{children}</main><SiteFooter /></div>
     </div>
   )
 }

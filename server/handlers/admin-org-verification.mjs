@@ -1,5 +1,6 @@
 import { getOrigin, isVercelAdmin, parseBody } from './_auth.mjs'
 import { sendVerificationDecisionEmail } from '../email.mjs'
+import { getOrgNotificationRecipients } from '../orgRecipients.mjs'
 import { sendPushToCommunity, sendPushToOrg } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
@@ -47,8 +48,9 @@ export default async function handler(req, res) {
     const reason = String(b.reason || '').trim()
     let emailSent = false
     if (nextStatus === 'verified' || nextStatus === 'unverified') {
+      const recipients = await getOrgNotificationRecipients(targetOrgId, cur.email)
       const emailRes = await sendVerificationDecisionEmail({
-        toEmail: cur.email,
+        toEmail: recipients,
         orgName: cur.name,
         decision: nextStatus,
         reason,

@@ -214,20 +214,17 @@ export async function sendBrevoEmail({ to, subject, html, text, replyTo }) {
   }
 
   const rawList = Array.isArray(to) ? to : [to]
-  const recipients = rawList
-    .map((entry) => {
-      if (typeof entry === 'string') {
-        const email = entry.trim()
-        return isValidEmail(email) ? { email } : null
-      }
-      if (entry && isValidEmail(entry.email)) {
-        const clean = { email: String(entry.email).trim() }
-        if (entry.name && String(entry.name).trim()) clean.name = String(entry.name).trim()
-        return clean
-      }
-      return null
-    })
-    .filter(Boolean)
+  const seenEmails = new Set()
+  const recipients = []
+  for (const entry of rawList) {
+    const email = typeof entry === 'string' ? entry.trim() : String(entry?.email || '').trim()
+    if (!isValidEmail(email)) continue
+    const key = email.toLowerCase()
+    if (seenEmails.has(key)) continue
+    seenEmails.add(key)
+    const name = typeof entry === 'object' && entry?.name ? String(entry.name).trim() : ''
+    recipients.push(name ? { email, name } : { email })
+  }
 
   if (!recipients.length) {
     return { sent: false, reason: 'no_valid_recipients' }
@@ -308,9 +305,31 @@ export async function sendCommitteeInviteEmail({ toEmail, toName, orgName, roleN
   })
 }
 
+function resolveOrgRecipients(orgEmail, orgName) {
+  const list = Array.isArray(orgEmail) ? orgEmail : orgEmail ? [orgEmail] : []
+  const cleaned = list
+    .map((entry) => {
+      if (typeof entry === 'string') {
+        const email = entry.trim()
+        return isValidEmail(email) ? { email, name: orgName || 'Organiser' } : null
+      }
+      if (entry && isValidEmail(entry.email)) {
+        const email = String(entry.email).trim()
+        const name = String(entry.name || orgName || 'Organiser').trim()
+        return { email, name }
+      }
+      return null
+    })
+    .filter(Boolean)
+  if (!cleaned.length && isValidEmail(process.env.BREVO_SENDER_EMAIL)) {
+    cleaned.push({ email: process.env.BREVO_SENDER_EMAIL, name: orgName || 'Organiser' })
+  }
+  return cleaned
+}
+
 export async function sendPledgeNotificationEmail({ orgEmail, orgName, eventName, item, qty, unit, donorName, donorPhone, delivery, source, appUrl }) {
-  const target = orgEmail || process.env.BREVO_SENDER_EMAIL
-  if (!isValidEmail(target)) return { sent: false, reason: 'no_org_email' }
+  const recipients = resolveOrgRecipients(orgEmail, orgName)
+  if (!recipients.length) return { sent: false, reason: 'no_org_email' }
 
   const org = orgName || 'Organiser'
   const ev = eventName || 'Iftar event'
@@ -318,7 +337,7 @@ export async function sendPledgeNotificationEmail({ orgEmail, orgName, eventName
   const srcLabel = source === 'public' ? 'Public event page' : 'Organiser workspace'
 
   return sendBrevoEmail({
-    to: [{ email: target, name: org }],
+    to: recipients,
     subject: `New pledge for ${ev}: ${qtyText} of ${item}`,
     html: emailLayout({
       badge: 'New Pledge',
@@ -344,8 +363,8 @@ export async function sendPledgeNotificationEmail({ orgEmail, orgName, eventName
 }
 
 export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount, currency, method, status, donorName, note, appUrl }) {
-  const target = orgEmail || process.env.BREVO_SENDER_EMAIL
-  if (!isValidEmail(target)) return { sent: false, reason: 'no_org_email' }
+  const recipients = resolveOrgRecipients(orgEmail, orgName)
+  if (!recipients.length) return { sent: false, reason: 'no_org_email' }
 
   const org = orgName || 'Organiser'
   const rawCurr = String(currency || 'NGN').trim().toUpperCase()
@@ -355,7 +374,7 @@ export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount
   const methodLabel = method === 'bank' ? 'Bank transfer' : method === 'cash' ? 'Cash' : method || 'Transfer'
 
   return sendBrevoEmail({
-    to: [{ email: target, name: org }],
+    to: recipients,
     subject: `Financial contribution (${statusLabel}): ${formatted}`,
     html: emailLayout({
       badge: status === 'received' ? 'Funds Received' : 'Expected Funds',
@@ -382,13 +401,13 @@ export async function sendFinancialNotificationEmail({ orgEmail, orgName, amount
 export async function sendVolunteerNotificationEmail({ orgEmail, orgName, volunteerName, volunteerPhone, volunteerEmail, roleNames, appUrl }) {
   const org = orgName || 'Organiser'
   const roles = Array.isArray(roleNames) && roleNames.length ? roleNames.join(', ') : 'Iftar support'
-  const target = orgEmail || process.env.BREVO_SENDER_EMAIL
+  const recipients = resolveOrgRecipients(orgEmail, orgName)
 
   const results = []
-  if (isValidEmail(target)) {
+  if (recipients.length) {
     results.push(
       await sendBrevoEmail({
-        to: [{ email: target, name: org }],
+        to: recipients,
         subject: `New volunteer signup: ${volunteerName}`,
         html: emailLayout({
           badge: 'Volunteer Signup',
@@ -501,9 +520,10 @@ export async function sendVerificationDecisionEmail({ toEmail, orgName, decision
   const org = orgName || 'your organisation'
   const link = appUrl || ''
   const approved = decision === 'verified'
+  const recipients = resolveOrgRecipients(toEmail, org)
 
   return sendBrevoEmail({
-    to: [{ email: toEmail, name: org }],
+    to: recipients,
     subject: approved
       ? `${org} is now verified on IftarLink`
       : `Update on ${org}'s IftarLink verification request`,
@@ -655,5 +675,78 @@ export async function sendAdminOrgNotificationEmail({ kind, orgName, city, state
       `,
     }),
     text: `${isSubmission ? 'Verification submitted for review' : 'New organisation registered'}: ${org}\nLocation: ${location || 'N/A'}\nEmail: ${email || 'N/A'}\nPhone: ${phone || 'N/A'}${link ? `\nAdmin panel: ${link}` : ''}`,
+  })
+}
+
+export async function sendDonorThankYouEmail({ toEmail, donorName, orgName, eventName, kind, summary, appUrl }) {
+  if (!isValidEmail(toEmail)) return { sent: false, reason: 'no_donor_email' }
+  const org = orgName || 'the organising committee'
+  const ev = eventName || 'Ramadan iftar'
+  const name = donorName || 'Supporter'
+  const isMoney = kind === 'financial'
+
+  return sendBrevoEmail({
+    to: [{ email: toEmail, name }],
+    subject: `Jazakumullahu khayran — ${isMoney ? 'Donation' : 'Food pledge'} logged for ${org}`,
+    html: emailLayout({
+      badge: isMoney ? 'Donation Logged' : 'Pledge Received',
+      title: 'Jazakumullahu khayran!',
+      preheader: `Your ${isMoney ? 'monetary support' : 'food pledge'} for ${org} has been sent to their committee.`,
+      appUrl,
+      footerNote: `You will receive another update once ${org} confirms receipt.`,
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Assalamu alaikum ${esc(name)},</p>
+        <p style="margin:0 0 14px;color:#4b5a52;">
+          Thank you for supporting <strong style="color:#0d1f19;">${esc(org)}</strong> on IftarLink. Your ${isMoney ? 'financial contribution' : 'food pledge'} has been logged and the organising committee has been notified.
+        </p>
+        ${detailTable([
+          ['Organisation', org],
+          ['Event', ev],
+          [isMoney ? 'Contribution' : 'Pledge details', summary],
+          ['Status', 'Awaiting organiser confirmation'],
+        ])}
+        ${appUrl ? ctaButton('View Iftar Page', appUrl) : ''}
+      `,
+    }),
+    text: `Assalamu alaikum ${name},\n\nJazakumullahu khayran for supporting ${org} (${ev}).\n${isMoney ? 'Contribution' : 'Pledge'}: ${summary}\nStatus: Awaiting organiser confirmation.${appUrl ? `\nEvent page: ${appUrl}` : ''}`,
+  })
+}
+
+export async function sendDonorConfirmedEmail({ toEmail, donorName, orgName, eventName, kind, summary, appUrl }) {
+  if (!isValidEmail(toEmail)) return { sent: false, reason: 'no_donor_email' }
+  const org = orgName || 'the organising committee'
+  const ev = eventName || 'Ramadan iftar'
+  const name = donorName || 'Supporter'
+  const statusText =
+    kind === 'financial_received'
+      ? 'Funds received & confirmed'
+      : kind === 'pledge_received'
+        ? 'Food items received'
+        : 'Pledge confirmed by committee'
+
+  return sendBrevoEmail({
+    to: [{ email: toEmail, name }],
+    subject: `${statusText} — ${org}`,
+    html: emailLayout({
+      badge: 'Confirmed',
+      title: `${statusText}`,
+      preheader: `${org} updated your contribution status to: ${statusText}.`,
+      appUrl,
+      footerNote: 'May Allah accept it from you and reward you abundantly.',
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Assalamu alaikum ${esc(name)},</p>
+        <p style="margin:0 0 14px;color:#4b5a52;">
+          <strong style="color:#0d1f19;">${esc(org)}</strong> has confirmed your support for <strong style="color:#0d1f19;">${esc(ev)}</strong>. May Allah reward you for helping feed fasting believers.
+        </p>
+        ${detailTable([
+          ['Organisation', org],
+          ['Event', ev],
+          ['Contribution', summary],
+          ['Status', statusText],
+        ])}
+        ${appUrl ? ctaButton('View Event Progress', appUrl) : ''}
+      `,
+    }),
+    text: `Assalamu alaikum ${name},\n\n${org} has marked your support for ${ev} as: ${statusText}.\nContribution: ${summary}${appUrl ? `\nView event: ${appUrl}` : ''}`,
   })
 }

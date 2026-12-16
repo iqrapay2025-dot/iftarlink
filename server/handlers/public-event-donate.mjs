@@ -1,7 +1,8 @@
 import { checkRateLimit, getOrigin, parseBody } from './_auth.mjs'
-import { sendFinancialNotificationEmail } from '../email.mjs'
+import { sendDonorThankYouEmail, sendFinancialNotificationEmail } from '../email.mjs'
 import { computeFundingSummary } from '../fundingSummary.mjs'
-import { sendPushToOrg } from '../push.mjs'
+import { getOrgNotificationRecipients } from '../orgRecipients.mjs'
+import { isOrgPrefEnabled, sendPushToOrg } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
 export default async function handler(req, res) {
@@ -90,17 +91,34 @@ export default async function handler(req, res) {
     const eventFunding = bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}
     const funding = computeFundingSummary(eventFunding[eventId], finContribs || [])
 
-    await sendFinancialNotificationEmail({
-      orgEmail: org?.email,
-      orgName: org?.name,
-      amount,
-      currency: org?.currency || 'NGN',
-      method,
-      status: 'expected',
-      donorName: who,
-      note: notes,
-      appUrl: getOrigin(req),
-    })
+    const appUrl = getOrigin(req)
+    const eventUrl = `${appUrl.replace(/\/+$/, '')}/e/${encodeURIComponent(eventId)}`
+    if (await isOrgPrefEnabled(evRow.organisation_id, 'pledge')) {
+      const recipients = await getOrgNotificationRecipients(evRow.organisation_id, org?.email)
+      await sendFinancialNotificationEmail({
+        orgEmail: recipients,
+        orgName: org?.name,
+        amount,
+        currency: org?.currency || 'NGN',
+        method,
+        status: 'expected',
+        donorName: who,
+        note: notes,
+        appUrl,
+      })
+    }
+
+    if (email) {
+      await sendDonorThankYouEmail({
+        toEmail: email,
+        donorName: who,
+        orgName: org?.name,
+        eventName: evRow.name,
+        kind: 'financial',
+        summary: `${org?.currency || 'NGN'} ${amount.toLocaleString()} (${method === 'cash' ? 'Cash' : 'Bank transfer'})`,
+        appUrl: eventUrl,
+      })
+    }
 
     await sendPushToOrg(evRow.organisation_id, {
       prefKey: 'pledge',

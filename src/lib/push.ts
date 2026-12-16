@@ -222,7 +222,9 @@ export async function enablePushNotifications(): Promise<{ ok: boolean; blocked?
   }
 }
 
-export async function disablePushNotifications(): Promise<void> {
+export async function disablePushNotifications(force = false): Promise<void> {
+  const audience = getStoredPushAudience()
+  if (!force && audience !== 'organiser') return
   const sub = await getCurrentPushSubscription()
   setStoredAudience(null)
   if (!sub) return

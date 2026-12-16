@@ -2,9 +2,10 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import { allowRequest, hashPassword, newToken, parseCookies, serializeSessionCookie, SESSION_COOKIE, sessionExpiryIso, verifyPassword } from './auth.mjs'
 import { appendActivity, db, getDefaultOrgId, getWorkspaceState, seedIfEmpty, TODAY, withTx } from './db.mjs'
-import { isEmailConfigured, sendAdminOrgNotificationEmail, sendCommitteeInviteEmail, sendContactFormEmail, sendFinancialNotificationEmail, sendLeadershipEndorsementEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
+import { isEmailConfigured, sendAdminOrgNotificationEmail, sendCommitteeInviteEmail, sendContactFormEmail, sendDonorThankYouEmail, sendFinancialNotificationEmail, sendLeadershipEndorsementEmail, sendPasswordResetEmail, sendPledgeNotificationEmail, sendVerificationDecisionEmail, sendVolunteerNotificationEmail, sendWelcomeEmail } from './email.mjs'
 import { computeFundingSummary } from './fundingSummary.mjs'
-import { deletePushSubscription, isPushConfigured, savePushSubscription, sendPushToAdmins, sendPushToCommunity, sendPushToOrg, sendPushToUser } from './push.mjs'
+import { getOrgNotificationRecipients } from './orgRecipients.mjs'
+import { deletePushSubscription, isOrgPrefEnabled, isPushConfigured, savePushSubscription, sendPushToAdmins, sendPushToCommunity, sendPushToOrg, sendPushToUser } from './push.mjs'
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from './supabaseAdmin.mjs'
 import membersEmailHandler from './handlers/members.mjs'
 import contributionsEmailHandler from './handlers/contributions.mjs'
@@ -12,6 +13,8 @@ import financialsEmailHandler from './handlers/financials.mjs'
 import volunteerSignupsEmailHandler from './handlers/volunteer-signups.mjs'
 import verificationEndorsementEmailHandler from './handlers/verification-endorsement.mjs'
 import adminNotifyEmailHandler from './handlers/admin-notify.mjs'
+import donorNotifyHandler from './handlers/donor-notify.mjs'
+import eventPublishedNotifyHandler from './handlers/event-published-notify.mjs'
 import publicGeocodeHandler from './handlers/public-geocode.mjs'
 import pushPublicKeyHandler from './handlers/push-public-key.mjs'
 import pushSubscribeHandler from './handlers/push-subscribe.mjs'
@@ -42,6 +45,8 @@ const SUPABASE_EMAIL_HANDLERS = {
   '/api/volunteer-signups': volunteerSignupsEmailHandler,
   '/api/verification-endorsement': verificationEndorsementEmailHandler,
   '/api/admin-notify': adminNotifyEmailHandler,
+  '/api/donor-notify': donorNotifyHandler,
+  '/api/event-published-notify': eventPublishedNotifyHandler,
 }
 
 function runVercelHandler(handler, req, res) {
@@ -903,17 +908,34 @@ const server = http.createServer(async (req, res) => {
           const bd = org?.bank_details && typeof org.bank_details === 'object' ? org.bank_details : {}
           const eventFunding = bd.eventFunding && typeof bd.eventFunding === 'object' ? bd.eventFunding : {}
           const funding = computeFundingSummary(eventFunding[eventId], finContribs || [])
-          void sendFinancialNotificationEmail({
-            orgEmail: org?.email,
-            orgName: org?.name,
-            amount,
-            currency: org?.currency || 'NGN',
-            method: methodVal,
-            status: 'expected',
-            donorName: who,
-            note: notes,
-            appUrl: getRequestOrigin(req),
+          const appUrl = getRequestOrigin(req)
+          const eventUrl = `${appUrl.replace(/\/+$/, '')}/e/${encodeURIComponent(eventId)}`
+          void isOrgPrefEnabled(evRow.organisation_id, 'pledge').then(async (allowed) => {
+            if (!allowed) return
+            const recipients = await getOrgNotificationRecipients(evRow.organisation_id, org?.email)
+            return sendFinancialNotificationEmail({
+              orgEmail: recipients,
+              orgName: org?.name,
+              amount,
+              currency: org?.currency || 'NGN',
+              method: methodVal,
+              status: 'expected',
+              donorName: who,
+              note: notes,
+              appUrl,
+            })
           })
+          if (email) {
+            void sendDonorThankYouEmail({
+              toEmail: email,
+              donorName: who,
+              orgName: org?.name,
+              eventName: evRow.name,
+              kind: 'financial',
+              summary: `${org?.currency || 'NGN'} ${amount.toLocaleString()} (${methodVal === 'cash' ? 'Cash' : 'Bank transfer'})`,
+              appUrl: eventUrl,
+            })
+          }
           void sendPushToOrg(evRow.organisation_id, {
             prefKey: 'pledge',
             title: `New donation logged · ${evRow.name}`,
@@ -946,18 +968,35 @@ const server = http.createServer(async (req, res) => {
       const evFund = rawB.eventFunding && typeof rawB.eventFunding === 'object' ? rawB.eventFunding : {}
       const finRows = db.prepare('SELECT amount, status FROM financial_records WHERE org_id = ? AND event_id = ?').all(ev.org_id, eventId)
       const funding = computeFundingSummary(evFund[eventId], finRows)
+      const appUrl = getRequestOrigin(req)
+      const eventUrl = `${appUrl.replace(/\/+$/, '')}/e/${encodeURIComponent(eventId)}`
 
-      void sendFinancialNotificationEmail({
-        orgEmail: org?.email || process.env.BREVO_SENDER_EMAIL,
-        orgName: org?.name,
-        amount,
-        currency: org?.currency || 'NGN',
-        method: methodVal,
-        status: 'expected',
-        donorName: who,
-        note: notes,
-        appUrl: getRequestOrigin(req),
+      void isOrgPrefEnabled(ev.org_id, 'pledge').then(async (allowed) => {
+        if (!allowed) return
+        const recipients = await getOrgNotificationRecipients(ev.org_id, org?.email)
+        return sendFinancialNotificationEmail({
+          orgEmail: recipients,
+          orgName: org?.name,
+          amount,
+          currency: org?.currency || 'NGN',
+          method: methodVal,
+          status: 'expected',
+          donorName: who,
+          note: notes,
+          appUrl,
+        })
       })
+      if (email) {
+        void sendDonorThankYouEmail({
+          toEmail: email,
+          donorName: who,
+          orgName: org?.name,
+          eventName: ev.name,
+          kind: 'financial',
+          summary: `${org?.currency || 'NGN'} ${amount.toLocaleString()} (${methodVal === 'cash' ? 'Cash' : 'Bank transfer'})`,
+          appUrl: eventUrl,
+        })
+      }
 
       return sendJson(res, 201, { id: newId, funding })
     }
@@ -1016,19 +1055,36 @@ const server = http.createServer(async (req, res) => {
             // Activity log failure should not block pledge response
           }
           const { data: org } = await sb.from('organisations').select('name, email').eq('id', reqRow.organisation_id).maybeSingle()
-          void sendPledgeNotificationEmail({
-            orgEmail: org?.email,
-            orgName: org?.name,
-            eventName: evRow.name,
-            item: reqRow.item,
-            qty,
-            unit: reqRow.unit,
-            donorName: who,
-            donorPhone: phone || email,
-            delivery,
-            source: 'public',
-            appUrl: getRequestOrigin(req),
+          const appUrl = getRequestOrigin(req)
+          const eventUrl = `${appUrl.replace(/\/+$/, '')}/e/${encodeURIComponent(eventId)}`
+          void isOrgPrefEnabled(reqRow.organisation_id, 'pledge').then(async (allowed) => {
+            if (!allowed) return
+            const recipients = await getOrgNotificationRecipients(reqRow.organisation_id, org?.email)
+            return sendPledgeNotificationEmail({
+              orgEmail: recipients,
+              orgName: org?.name,
+              eventName: evRow.name,
+              item: reqRow.item,
+              qty,
+              unit: reqRow.unit,
+              donorName: who,
+              donorPhone: phone || email,
+              delivery,
+              source: 'public',
+              appUrl,
+            })
           })
+          if (email) {
+            void sendDonorThankYouEmail({
+              toEmail: email,
+              donorName: who,
+              orgName: org?.name,
+              eventName: evRow.name,
+              kind: 'item',
+              summary: `${qty} ${reqRow.unit} of ${reqRow.item} (${delivery})`,
+              appUrl: eventUrl,
+            })
+          }
           void sendPushToOrg(reqRow.organisation_id, {
             prefKey: 'pledge',
             title: `New food pledge · ${evRow.name}`,
@@ -1054,19 +1110,36 @@ const server = http.createServer(async (req, res) => {
       })
       if (!result) return sendJson(res, 404, { error: 'Open event requirement not found' })
       const org = db.prepare('SELECT name, email FROM organisations WHERE id = ?').get(result.orgId)
-      void sendPledgeNotificationEmail({
-        orgEmail: org?.email,
-        orgName: org?.name,
-        eventName: result.eventName,
-        item: result.item,
-        qty,
-        unit: result.unit,
-        donorName: who,
-        donorPhone: phone || email,
-        delivery: result.delivery,
-        source: 'public',
-        appUrl: getRequestOrigin(req),
+      const appUrl = getRequestOrigin(req)
+      const eventUrl = `${appUrl.replace(/\/+$/, '')}/e/${encodeURIComponent(eventId)}`
+      void isOrgPrefEnabled(result.orgId, 'pledge').then(async (allowed) => {
+        if (!allowed) return
+        const recipients = await getOrgNotificationRecipients(result.orgId, org?.email)
+        return sendPledgeNotificationEmail({
+          orgEmail: recipients,
+          orgName: org?.name,
+          eventName: result.eventName,
+          item: result.item,
+          qty,
+          unit: result.unit,
+          donorName: who,
+          donorPhone: phone || email,
+          delivery: result.delivery,
+          source: 'public',
+          appUrl,
+        })
       })
+      if (email) {
+        void sendDonorThankYouEmail({
+          toEmail: email,
+          donorName: who,
+          orgName: org?.name,
+          eventName: result.eventName,
+          kind: 'item',
+          summary: `${qty} ${result.unit} of ${result.item} (${result.delivery})`,
+          appUrl: eventUrl,
+        })
+      }
       return sendJson(res, 201, { id: result.id })
     }
 
@@ -1115,14 +1188,18 @@ const server = http.createServer(async (req, res) => {
             // Activity log failure should not block signup response
           }
           const { data: org } = await sb.from('organisations').select('name, email').eq('id', evRow.organisation_id).maybeSingle()
-          void sendVolunteerNotificationEmail({
-            orgEmail: org?.email,
-            orgName: org?.name,
-            volunteerName: name,
-            volunteerPhone: phone,
-            volunteerEmail,
-            roleNames: validRoles.map((vr) => vr.name),
-            appUrl: getRequestOrigin(req),
+          void isOrgPrefEnabled(evRow.organisation_id, 'volunteer').then(async (orgAllowed) => {
+            const recipients = orgAllowed ? await getOrgNotificationRecipients(evRow.organisation_id, org?.email) : []
+            if (!orgAllowed && !volunteerEmail) return
+            return sendVolunteerNotificationEmail({
+              orgEmail: recipients,
+              orgName: org?.name,
+              volunteerName: name,
+              volunteerPhone: phone,
+              volunteerEmail,
+              roleNames: validRoles.map((vr) => vr.name),
+              appUrl: getRequestOrigin(req),
+            })
           })
           void sendPushToOrg(evRow.organisation_id, {
             prefKey: 'volunteer',
@@ -1156,14 +1233,18 @@ const server = http.createServer(async (req, res) => {
       const roleNames = roleIds
         .map((rid) => db.prepare('SELECT name FROM volunteer_roles WHERE id = ?').get(rid)?.name)
         .filter(Boolean)
-      void sendVolunteerNotificationEmail({
-        orgEmail: org?.email,
-        orgName: org?.name,
-        volunteerName: name,
-        volunteerPhone: phone,
-        volunteerEmail,
-        roleNames,
-        appUrl: getRequestOrigin(req),
+      void isOrgPrefEnabled(evRow.org_id, 'volunteer').then(async (orgAllowed) => {
+        const recipients = orgAllowed ? await getOrgNotificationRecipients(evRow.org_id, org?.email) : []
+        if (!orgAllowed && !volunteerEmail) return
+        return sendVolunteerNotificationEmail({
+          orgEmail: recipients,
+          orgName: org?.name,
+          volunteerName: name,
+          volunteerPhone: phone,
+          volunteerEmail,
+          roleNames,
+          appUrl: getRequestOrigin(req),
+        })
       })
       return sendJson(res, 201, { ok: true })
     }
@@ -1174,12 +1255,19 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req)
       const reason = String(body.reason || '').trim()
       if (!reason) return sendJson(res, 400, { error: 'Reason is required' })
+      const detail = String(body.detail || '').trim()
       db.prepare('INSERT INTO page_reports (id, event_id, reason, detail) VALUES (?, ?, ?, ?)').run(
         'rep_' + newToken(6),
         eventId,
         reason,
-        String(body.detail || ''),
+        detail,
       )
+      void sendPushToAdmins({
+        title: 'Public page reported',
+        body: `Reason: ${reason}${detail ? ` — ${detail}` : ''}`,
+        url: '/admin',
+        tag: `report-${eventId}`,
+      })
       return sendJson(res, 201, { ok: true })
     }
 
@@ -1465,8 +1553,9 @@ const server = http.createServer(async (req, res) => {
 
           let emailSent = false
           if (nextStatus === 'verified' || nextStatus === 'unverified') {
+            const recipients = await getOrgNotificationRecipients(targetOrgId, cur.email)
             const emailRes = await sendVerificationDecisionEmail({
-              toEmail: cur.email,
+              toEmail: recipients,
               orgName: cur.name,
               decision: nextStatus,
               reason,
@@ -1517,8 +1606,9 @@ const server = http.createServer(async (req, res) => {
 
         let emailSent = false
         if (nextStatus === 'verified' || nextStatus === 'unverified') {
+          const recipients = await getOrgNotificationRecipients(targetOrgId, cur.email)
           const emailRes = await sendVerificationDecisionEmail({
-            toEmail: cur.email,
+            toEmail: recipients,
             orgName: cur.name,
             decision: nextStatus,
             reason,
@@ -1820,18 +1910,22 @@ const server = http.createServer(async (req, res) => {
       appendActivity(orgId, `New pledge: ${qty} ${reqRow.unit} of ${reqRow.item}`, 'pledge')
       const org = db.prepare('SELECT name, email FROM organisations WHERE id = ?').get(orgId)
       const evRow = db.prepare('SELECT name FROM iftar_events WHERE id = ?').get(reqRow.event_id)
-      void sendPledgeNotificationEmail({
-        orgEmail: b.orgEmail || org?.email || process.env.BREVO_SENDER_EMAIL,
-        orgName: b.orgName || org?.name,
-        eventName: b.eventName || evRow?.name || 'Iftar event',
-        item: b.item || reqRow.item,
-        qty,
-        unit: b.unit || reqRow.unit,
-        donorName: String(b.who || '').trim() || 'Anonymous contributor',
-        donorPhone: b.phone || '',
-        delivery: b.delivery || 'Drop-off at the centre',
-        source: b.source || 'organiser',
-        appUrl: b.appUrl || getRequestOrigin(req),
+      void isOrgPrefEnabled(orgId, 'pledge').then(async (allowed) => {
+        if (!allowed) return
+        const recipients = await getOrgNotificationRecipients(orgId, b.orgEmail || org?.email)
+        return sendPledgeNotificationEmail({
+          orgEmail: recipients,
+          orgName: b.orgName || org?.name,
+          eventName: b.eventName || evRow?.name || 'Iftar event',
+          item: b.item || reqRow.item,
+          qty,
+          unit: b.unit || reqRow.unit,
+          donorName: String(b.who || '').trim() || 'Anonymous contributor',
+          donorPhone: b.phone || '',
+          delivery: b.delivery || 'Drop-off at the centre',
+          source: b.source || 'organiser',
+          appUrl: b.appUrl || getRequestOrigin(req),
+        })
       })
       return sendJson(res, 201, { id })
     }
@@ -1897,16 +1991,20 @@ const server = http.createServer(async (req, res) => {
       )
       appendActivity(orgId, `Financial record (${b.status || 'received'}): ₦${amount.toLocaleString()}`, 'money')
       const org = db.prepare('SELECT name, email, currency FROM organisations WHERE id = ?').get(orgId)
-      void sendFinancialNotificationEmail({
-        orgEmail: b.orgEmail || org?.email || process.env.BREVO_SENDER_EMAIL,
-        orgName: b.orgName || org?.name,
-        amount,
-        currency: b.currency || org?.currency || '₦',
-        method: b.method,
-        status: b.status || 'received',
-        donorName: String(b.who).trim(),
-        note: b.note || '',
-        appUrl: b.appUrl || getRequestOrigin(req),
+      void isOrgPrefEnabled(orgId, 'pledge').then(async (allowed) => {
+        if (!allowed) return
+        const recipients = await getOrgNotificationRecipients(orgId, b.orgEmail || org?.email)
+        return sendFinancialNotificationEmail({
+          orgEmail: recipients,
+          orgName: b.orgName || org?.name,
+          amount,
+          currency: b.currency || org?.currency || '₦',
+          method: b.method,
+          status: b.status || 'received',
+          donorName: String(b.who).trim(),
+          note: b.note || '',
+          appUrl: b.appUrl || getRequestOrigin(req),
+        })
       })
       return sendJson(res, 201, { id })
     }
@@ -2027,16 +2125,30 @@ const server = http.createServer(async (req, res) => {
       const roleNames = Array.isArray(b.roleNames) && b.roleNames.length
         ? b.roleNames
         : (b.roleIds || []).map((rid) => db.prepare('SELECT name FROM volunteer_roles WHERE id = ?').get(rid)?.name).filter(Boolean)
-      void sendVolunteerNotificationEmail({
-        orgEmail: b.orgEmail || org?.email || process.env.BREVO_SENDER_EMAIL,
-        orgName: b.orgName || org?.name,
-        volunteerName: b.name || '',
-        volunteerPhone: b.phone || '',
-        volunteerEmail: b.email || '',
-        roleNames,
-        appUrl: b.appUrl || getRequestOrigin(req),
+      void isOrgPrefEnabled(orgId, 'volunteer').then(async (orgAllowed) => {
+        const recipients = orgAllowed ? await getOrgNotificationRecipients(orgId, b.orgEmail || org?.email) : []
+        if (!orgAllowed && !b.email) return
+        return sendVolunteerNotificationEmail({
+          orgEmail: recipients,
+          orgName: b.orgName || org?.name,
+          volunteerName: b.name || '',
+          volunteerPhone: b.phone || '',
+          volunteerEmail: b.email || '',
+          roleNames,
+          appUrl: b.appUrl || getRequestOrigin(req),
+        })
       })
       return sendJson(res, 201, { ok: true })
+    }
+
+    if (pathname === '/api/donor-notify' && method === 'POST') {
+      req.localOrgId = orgId
+      return runVercelHandler(donorNotifyHandler, req, res)
+    }
+
+    if (pathname === '/api/event-published-notify' && method === 'POST') {
+      req.localOrgId = orgId
+      return runVercelHandler(eventPublishedNotifyHandler, req, res)
     }
 
     if ((m = pathname.match(/^\/api\/volunteer-signups\/([^/]+)$/)) && method === 'PATCH') {

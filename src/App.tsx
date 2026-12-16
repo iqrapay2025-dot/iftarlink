@@ -67,21 +67,24 @@ const ManagePledge = lazyNamed(() => import('./pages/PublicEvent'), 'ManagePledg
 const PublicEvent = lazyNamed(() => import('./pages/PublicEvent'), 'PublicEvent')
 const AdminPage = lazyNamed(() => import('./pages/Admin'), 'AdminPage')
 
-function AuthGuard({ children }: { children: JSX.Element }) {
-  const { authReady, currentUser } = useStore()
+function AuthGuard({ children, requireOrg = false }: { children: JSX.Element; requireOrg?: boolean }) {
+  const { authReady, currentUser, orgId } = useStore()
   useEffect(() => {
     if (isSupabaseEnabled && authReady && !currentUser) {
       navigate('/signin', { replace: true })
+    } else if (requireOrg && isSupabaseEnabled && authReady && currentUser && !orgId) {
+      navigate('/onboarding', { replace: true })
     }
-  }, [authReady, currentUser])
+  }, [authReady, currentUser, orgId, requireOrg])
   if (isSupabaseEnabled && !authReady) return <BrandLoader fullScreen />
   if (isSupabaseEnabled && !currentUser) return <SignIn />
+  if (requireOrg && isSupabaseEnabled && authReady && currentUser && !orgId) return <BrandLoader fullScreen />
   return children
 }
 
-function GuestOnly({ children, preferOnboarding = false }: { children: JSX.Element; preferOnboarding?: boolean }) {
+function GuestOnly({ children }: { children: JSX.Element; preferOnboarding?: boolean }) {
   const { authReady, currentUser, orgId } = useStore()
-  const target = preferOnboarding && !orgId ? '/onboarding' : '/app'
+  const target = !orgId ? '/onboarding' : '/app'
   useEffect(() => {
     if (isSupabaseEnabled && authReady && currentUser) {
       navigate(target, { replace: true })
@@ -146,7 +149,7 @@ function Routes({ path }: { path: string }) {
     else if (shownPath === '/app/logistics') page = <LogisticsPage />
     else if (shownPath === '/app/settings') page = <SettingsPage />
     else page = <Overview />
-    return <AuthGuard><AppShell path={path}>{wrap(page)}</AppShell></AuthGuard>
+    return <AuthGuard requireOrg><AppShell path={path}>{wrap(page)}</AppShell></AuthGuard>
   }
   return <SiteLayout path={path}>{wrap(<NotFoundPage />)}</SiteLayout>
 }
