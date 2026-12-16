@@ -250,7 +250,7 @@ async function sendToSubscriptions(rows, payload) {
     title: String(payload.title || 'IftarLink').slice(0, 80),
     body: String(payload.body || '').slice(0, 180),
     url: String(payload.url || '/app'),
-    icon: String(payload.icon || '/logo-light.png'),
+    icon: String(payload.icon || '/notification-icon.png'),
     tag: String(payload.tag || 'iftarlink-notification'),
   })
 

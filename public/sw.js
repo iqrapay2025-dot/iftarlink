@@ -16,8 +16,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'IftarLink'
   const options = {
     body: data.body || '',
-    icon: data.icon || '/logo-light.png',
-    badge: '/favicon.png',
+    icon: data.icon || '/notification-icon.png',
+    badge: '/notification-icon-192.png',
     tag: data.tag || 'iftarlink-notification',
     data: { url: data.url || '/app' },
   }
