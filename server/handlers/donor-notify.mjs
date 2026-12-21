@@ -1,5 +1,4 @@
 import { getOrigin, parseBody, requireActiveOrgMember } from './_auth.mjs'
-import { db } from '../db.mjs'
 import { sendDonorConfirmedEmail } from '../email.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
@@ -65,6 +64,7 @@ export default async function handler(req, res) {
     }
 
     if (!orgId) return res.status(401).json({ error: 'Authentication required' })
+    const { db } = await import('../db.mjs')
     const org = db.prepare('SELECT name, currency FROM organisations WHERE id = ?').get(orgId)
     orgName = org?.name || ''
     currency = org?.currency || 'NGN'

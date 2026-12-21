@@ -1,5 +1,4 @@
 import { parseBody, requireActiveOrgMember } from './_auth.mjs'
-import { db } from '../db.mjs'
 import { sendPushToCommunity } from '../push.mjs'
 import { getSupabaseAdmin } from '../supabaseAdmin.mjs'
 
@@ -58,6 +57,7 @@ export default async function handler(req, res) {
 
     const orgId = String(req.localOrgId || '').trim()
     if (!orgId) return res.status(401).json({ error: 'Authentication required' })
+    const { db } = await import('../db.mjs')
     const org = db.prepare('SELECT id, name, city, verification, bank_json FROM organisations WHERE id = ?').get(orgId)
     const ev = db.prepare('SELECT id, name, venue, status FROM iftar_events WHERE id = ? AND org_id = ?').get(eventId, orgId)
     if (!org || org.verification !== 'verified' || !ev || ev.status !== 'published') {

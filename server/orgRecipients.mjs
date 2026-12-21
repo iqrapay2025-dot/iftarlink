@@ -1,4 +1,3 @@
-import { db } from './db.mjs'
 import { getSupabaseAdmin } from './supabaseAdmin.mjs'
 
 function isValidEmail(email) {
@@ -55,6 +54,7 @@ export async function getOrgNotificationRecipients(orgId, primaryOrgEmail = '') 
     }
 
     try {
+      const { db } = await import('./db.mjs')
       const org = db.prepare('SELECT name, email FROM organisations WHERE id = ?').get(String(orgId))
       if (org?.email) entries.push({ email: org.email, name: org.name || '' })
       const members = db

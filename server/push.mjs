@@ -1,7 +1,6 @@
 import * as webpush from 'web-push'
 import './email.mjs'
 import { newToken } from './auth.mjs'
-import { db } from './db.mjs'
 import { getSupabaseAdmin } from './supabaseAdmin.mjs'
 
 let configuredVapid = false
@@ -58,6 +57,11 @@ function toWebPushSubscription(row) {
   }
 }
 
+async function getLocalDb() {
+  const { db } = await import('./db.mjs')
+  return db
+}
+
 export async function savePushSubscription({
   audience = 'organiser',
   userId = null,
@@ -99,6 +103,7 @@ export async function savePushSubscription({
     }
   }
 
+  const db = await getLocalDb()
   db.prepare(
     `INSERT INTO push_subscriptions (id, audience, user_id, org_id, endpoint, p256dh, auth, user_agent, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
@@ -138,6 +143,7 @@ export async function deletePushSubscription({ endpoint, userId }) {
     }
   }
 
+  const db = await getLocalDb()
   if (userId) {
     db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').run(cleanEndpoint, String(userId))
   } else {
@@ -157,6 +163,7 @@ async function listSubscriptionsByAudience(audience) {
       console.warn(`[push list ${audience} supabase]`, error.message)
     }
   }
+  const db = await getLocalDb()
   return db
     .prepare('SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE audience = ?')
     .all(String(audience))
@@ -175,6 +182,7 @@ async function listSubscriptionsForOrg(orgId) {
       console.warn('[push list org supabase]', error.message)
     }
   }
+  const db = await getLocalDb()
   return db
     .prepare("SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE org_id = ? AND audience = 'organiser'")
     .all(String(orgId))
@@ -191,6 +199,7 @@ async function listSubscriptionsForUser(userId, orgId) {
       console.warn('[push list user supabase]', error.message)
     }
   }
+  const db = await getLocalDb()
   if (orgId) {
     return db
       .prepare('SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE user_id = ? AND org_id = ?')
@@ -214,6 +223,7 @@ async function findSubscriptionByEndpoint(endpoint, audience) {
       console.warn('[push find endpoint supabase]', error.message)
     }
   }
+  const db = await getLocalDb()
   if (audience) {
     return db.prepare('SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE endpoint = ? AND audience = ?').all(clean, audience)
   }
@@ -229,6 +239,7 @@ export async function isOrgPrefEnabled(orgId, prefKey) {
     if (prefs && typeof prefs === 'object' && prefs[prefKey] === false) return false
     if (data) return true
   }
+  const db = await getLocalDb()
   const row = db.prepare('SELECT bank_json FROM organisations WHERE id = ?').get(String(orgId))
   if (!row) return true
   try {

@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -79,6 +79,38 @@ after(() => {
 })
 
 describe('IftarLink Pre-Launch API & Security Test Suite', () => {
+  it('Vercel API routes do not eagerly initialize the local SQLite database', () => {
+    const invalidDbPath = path.join(tmpDir, 'missing-directory', 'serverless.db')
+    const script = `
+      const { default: handler } = await import('./api/index.mjs')
+      const res = {
+        status(code) { this.statusCode = code; return this },
+        json(body) { this.body = body; return this },
+      }
+      await handler({
+        url: '/api/index?__path=admin/overview',
+        method: 'GET',
+        headers: {},
+      }, res)
+      if (res.statusCode !== 403 || res.body?.error !== 'Admin access required') {
+        throw new Error('Unexpected admin API response')
+      }
+    `
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        IFTARLINK_DB_PATH: invalidDbPath,
+        VERCEL: '1',
+        ADMIN_ACCESS_KEY: '',
+        ADMIN_EMAILS: '',
+      },
+      encoding: 'utf8',
+    })
+
+    assert.equal(result.status, 0, result.stderr || result.stdout)
+  })
+
   it('1. Health endpoint and HTTP security headers are present', async () => {
     const r = await req('/api/health')
     assert.equal(r.status, 200)
