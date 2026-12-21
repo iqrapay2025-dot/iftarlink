@@ -15,6 +15,7 @@ import verificationEndorsementEmailHandler from './handlers/verification-endorse
 import adminNotifyEmailHandler from './handlers/admin-notify.mjs'
 import donorNotifyHandler from './handlers/donor-notify.mjs'
 import eventPublishedNotifyHandler from './handlers/event-published-notify.mjs'
+import sharePreviewHandler, { handlePublicFlyer } from './handlers/share-preview.mjs'
 import publicGeocodeHandler from './handlers/public-geocode.mjs'
 import pushPublicKeyHandler from './handlers/push-public-key.mjs'
 import pushSubscribeHandler from './handlers/push-subscribe.mjs'
@@ -264,6 +265,18 @@ const server = http.createServer(async (req, res) => {
       }
       req.query = { ...(req.query || {}), action: adminPushMatch[1] }
       return await runVercelHandler(pushAdminHandler, req, res)
+    }
+
+    const shareMatch = method === 'GET' ? pathname.match(/^\/(?:api\/)?share\/(o|e)\/([^/]+)$/) : null
+    if (shareMatch) {
+      req.query = { ...(req.query || {}), kind: shareMatch[1], id: decodeURIComponent(shareMatch[2]) }
+      return await sharePreviewHandler(req, res)
+    }
+
+    const flyerMatch = method === 'GET' ? pathname.match(/^\/api\/public\/flyer\/(o|e)\/([^/]+)$/) : null
+    if (flyerMatch) {
+      req.query = { ...(req.query || {}), kind: flyerMatch[1], id: decodeURIComponent(flyerMatch[2]) }
+      return await handlePublicFlyer(req, res)
     }
 
     if (pathname === '/api/public/discover' && method === 'GET') {

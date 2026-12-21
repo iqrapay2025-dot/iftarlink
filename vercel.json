@@ -25,6 +25,7 @@
   ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index?__path=$1" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/share/(.*)", "destination": "/api/index?__path=share/$1" },
+    { "source": "/((?!api/|share/).*)", "destination": "/index.html" }
   ]
 }

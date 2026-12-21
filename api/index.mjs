@@ -27,6 +27,7 @@ import pushAdminHandler from '../server/handlers/push-admin.mjs'
 import adminNotifyHandler from '../server/handlers/admin-notify.mjs'
 import donorNotifyHandler from '../server/handlers/donor-notify.mjs'
 import eventPublishedNotifyHandler from '../server/handlers/event-published-notify.mjs'
+import sharePreviewHandler, { handlePublicFlyer } from '../server/handlers/share-preview.mjs'
 
 export default async function handler(req, res) {
   const parsedUrl = new URL(req.url || '/', 'http://localhost')
@@ -70,6 +71,14 @@ export default async function handler(req, res) {
   if (pathname === '/api/admin/overview') return adminOverviewHandler(req, res)
 
   let m
+  if ((m = pathname.match(/^\/api\/share\/(o|e)\/([^/]+)$/))) {
+    req.query = { ...(req.query || {}), kind: m[1], id: decodeURIComponent(m[2]) }
+    return sharePreviewHandler(req, res)
+  }
+  if ((m = pathname.match(/^\/api\/public\/flyer\/(o|e)\/([^/]+)$/))) {
+    req.query = { ...(req.query || {}), kind: m[1], id: decodeURIComponent(m[2]) }
+    return handlePublicFlyer(req, res)
+  }
   if ((m = pathname.match(/^\/api\/admin\/events\/([^/]+)\/unpublish$/))) {
     req.query = { ...(req.query || {}), id: decodeURIComponent(m[1]) }
     return adminEventUnpublishHandler(req, res)

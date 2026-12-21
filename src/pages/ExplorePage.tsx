@@ -358,6 +358,7 @@ function IftarVenueCard({ ev, distanceLabel }: { ev: DiscoverIftar; distanceLabe
             city={ev.city}
             state={ev.state}
             kind="iftar"
+            sharePath={`/share/e/${ev.eventId}`}
             venue={fullLoc}
             summaryLine={`${fmtDate(ev.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ev.time}`}
             className={!mapsHref ? 'ml-auto' : undefined}
@@ -393,6 +394,7 @@ export function ExplorePage() {
   const [alertsBannerState, setAlertsBannerState] = useState<'prompt' | 'success' | 'hidden'>('prompt')
   const [alertsError, setAlertsError] = useState<string | null>(null)
   const alertsHideTimerRef = useRef<number | null>(null)
+  const autoOpenedOrgRef = useRef(false)
 
   useEffect(() => {
     return () => {
@@ -483,7 +485,22 @@ export function ExplorePage() {
     fetch('/api/public/discover')
       .then(async (r) => (r.ok && (r.headers.get('content-type') || '').includes('json') ? (r.json() as Promise<DiscoverPayload>) : null))
       .then((json) => {
-        if (active && json) setData(json)
+        if (active && json) {
+          setData(json)
+          if (!autoOpenedOrgRef.current && typeof window !== 'undefined') {
+            const orgParam = new URLSearchParams(window.location.search).get('org')
+            if (orgParam) {
+              const target = json.appeals.find(
+                (a) => a.eventId === `org-${orgParam}` || a.eventId === orgParam,
+              )
+              if (target) {
+                autoOpenedOrgRef.current = true
+                setTab('appeals')
+                setSelectedAppeal(target)
+              }
+            }
+          }
+        }
       })
       .catch(() => null)
       .finally(() => {
@@ -949,7 +966,7 @@ export function ExplorePage() {
                           city={a.city}
                           state={a.state}
                           kind="appeal"
-                          sharePath={isProgAppeal ? '/explore' : undefined}
+                          sharePath={isProgAppeal ? `/share/o/${a.eventId.replace(/^org-/, '')}` : `/share/e/${a.eventId}`}
                           dateLabel={
                             isProgAppeal
                               ? `${fmtDate(a.date, { day: 'numeric', month: 'short', year: 'numeric' })}${a.endDate ? ` – ${fmtDate(a.endDate, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`
@@ -1057,6 +1074,15 @@ export function ExplorePage() {
           const mapsHref = buildDirectionsUrl(selectedAppeal.mapsUrl, [selectedAppeal.venue, selectedAppeal.city, selectedAppeal.country])
           return (
             <div className="space-y-4">
+              {safeImageSrc(selectedAppeal.flyerUrl) && (
+                <div className="rounded-xl overflow-hidden border border-sand-200 bg-pine-950">
+                  <img
+                    src={safeImageSrc(selectedAppeal.flyerUrl)!}
+                    alt={`${selectedAppeal.orgName} official flyer`}
+                    className="w-full max-h-72 object-contain block mx-auto"
+                  />
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="green"><ShieldCheck size={12} />Verified by IftarLink</Badge>
                 {selectedAppeal.endDate && (

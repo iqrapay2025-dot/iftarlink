@@ -760,4 +760,53 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
 
     db.prepare('DELETE FROM organisations WHERE id = ?').run(orgId)
   })
+
+  it('14. Dynamic /share/o/:orgId generates Open Graph HTML with the verified organisation flyer', async () => {
+    process.env.IFTARLINK_DB_PATH = dbPath
+    const { db } = await import('../server/db.mjs')
+
+    const orgId = 'org_share_flyer_qa'
+    const flyerUrl = 'https://cdn.example.org/qa-mosque-flyer.jpg'
+    db.prepare(
+      `INSERT OR REPLACE INTO organisations (id, name, slug, address, city, country, phone, email, timezone, currency, locale, plan_json, verification, bank_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      orgId,
+      'Flyer Preview Mosque',
+      'flyer-preview-mosque',
+      '10 Crescent St',
+      'Abuja',
+      'Nigeria',
+      '+2348000000077',
+      'flyer@example.org',
+      'Africa/Lagos',
+      'NGN',
+      'en-NG',
+      '{}',
+      'verified',
+      JSON.stringify({
+        bank: 'Jaiz Bank',
+        name: 'Flyer Preview Mosque',
+        number: '0011223344',
+        flyerUrl,
+        programmeFunding: {
+          prog_flyer_qa: { target: 500000, tracking: 'pledged_and_received', note: '' },
+        },
+      }),
+    )
+    db.prepare(
+      `INSERT OR REPLACE INTO ramadan_programmes (id, org_id, name, season, start_date, end_date, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run('prog_flyer_qa', orgId, 'Ramadan Share Appeal', '2027', '2027-02-08', '2027-03-09', 'active', '')
+
+    const rawRes = await fetch(`${BASE_URL}/share/o/${orgId}`)
+    assert.equal(rawRes.status, 200)
+    assert.ok((rawRes.headers.get('content-type') || '').includes('text/html'))
+    const html = await rawRes.text()
+    assert.ok(html.includes(`property="og:image" content="${flyerUrl}"`))
+    assert.ok(html.includes('name="twitter:card" content="summary_large_image"'))
+    assert.ok(html.includes(`/explore?org=${orgId}`))
+
+    db.prepare('DELETE FROM organisations WHERE id = ?').run(orgId)
+  })
 })
