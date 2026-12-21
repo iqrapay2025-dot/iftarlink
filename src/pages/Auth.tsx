@@ -380,15 +380,29 @@ export function Onboarding() {
     setErr(n)
     if (!Object.keys(n).length) setStep(1)
   }
-  const skipSetup = () => {
+  const skipSetup = async () => {
+    const fallbackName = org.name.trim() || (currentUser?.name ? `${currentUser.name}'s Organisation` : 'My Organisation')
+    const fallbackEmail = org.email.trim() || currentUser?.email || ''
+    const fallbackCity = org.city.trim() || org.state || 'Lagos'
+    const fallbackState = org.country === 'Nigeria' ? (org.state || normalizeNigerianState(fallbackCity)) : ''
     if (!org.name.trim()) {
       updateOrg({
-        name: currentUser?.name ? `${currentUser.name}'s Organisation` : 'My Organisation',
-        city: 'Lagos',
+        name: fallbackName,
+        city: fallbackCity,
         country: org.country,
-        email: currentUser?.email || org.email || '',
+        email: fallbackEmail,
       })
     }
+    await flushPending()
+    void syncApi('/api/admin-notify', 'POST', {
+      kind: 'new_org',
+      orgName: fallbackName,
+      city: fallbackCity,
+      state: fallbackState,
+      country: org.country,
+      email: fallbackEmail,
+      phone: org.phone.trim(),
+    })
     navigate('/app')
   }
 
@@ -534,7 +548,7 @@ export function Onboarding() {
   }
   return (
     <div className="min-h-screen bg-ivory-100">
-      <header className="border-b border-sand-200 bg-ivory-50"><div className="max-w-2xl mx-auto px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between"><Logo /><button type="button" onClick={skipSetup} className="text-xs sm:text-sm font-medium text-muted hover:text-ink">Skip setup</button></div></header>
+      <header className="border-b border-sand-200 bg-ivory-50"><div className="max-w-2xl mx-auto px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between"><Logo /><button type="button" onClick={() => { void skipSetup() }} className="text-xs sm:text-sm font-medium text-muted hover:text-ink">Skip setup</button></div></header>
       <div className="max-w-2xl mx-auto px-4 sm:px-5 py-6 sm:py-10">
         <ol className="flex items-center gap-2 mb-6 sm:mb-8" aria-label="Progress">
           {steps.map((s, i) => (

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { ArrowRight, BadgeCheck, Bell, Check, Circle, Copy, Download, ExternalLink, HeartHandshake, Lock, Plus, ShieldCheck, Upload } from 'lucide-react'
 import { AddressAutocomplete } from '../components/AddressAutocomplete'
+import { FlyerCropModal } from '../components/FlyerCropModal'
 import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, Field, Input, Menu, Modal, PageHeader, Select, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, useToast } from '../components/ui'
 import { useStore } from '../lib/store'
 import { resolvePrivateAssetUrl, syncApi, uploadOrgAsset } from '../lib/api'
@@ -33,6 +34,8 @@ function Profile() {
     showPhone: true,
   })
   const [bank, setBank] = useState({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
+  const [pendingFlyer, setPendingFlyer] = useState<File | null>(null)
+  const [uploadingFlyer, setUploadingFlyer] = useState(false)
   const [err, setErr] = useState<Record<string, string>>({})
   useEffect(() => {
     if (dirtyRef.current) return
@@ -252,33 +255,29 @@ function Profile() {
               )
             )}
           </div></Card>
-        <Card><CardHeader title="Official donation flyer" desc="Upload your mosque or programme Ramadan flyer so donors can confirm the appeal alongside your verified contacts (PNG, JPG or WebP up to 2 MB)." />
+        <Card><CardHeader title="Official donation flyer" desc="Upload your mosque or programme Ramadan flyer and crop it to match how it appears on your Explore card (PNG, JPG or WebP up to 2 MB)." />
           <div className="space-y-3">
             {f.flyerUrl && (
-              <div className="rounded-lg border border-sand-200 bg-ivory-50 p-2 inline-block">
-                <img src={f.flyerUrl} alt="Official donation flyer" className="max-h-56 w-auto rounded object-contain" />
+              <div className="rounded-xl border border-sand-200 bg-ivory-50 p-2 max-w-sm">
+                <div className="aspect-[16/7] w-full overflow-hidden rounded-lg bg-pine-900">
+                  <img src={f.flyerUrl} alt="Official donation flyer" className="w-full h-full object-cover block" />
+                </div>
+                <p className="text-[11px] text-muted mt-1.5">Explore card header preview</p>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2.5">
               <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
                 <Upload size={14} />
-                {f.flyerUrl ? 'Replace flyer' : 'Upload donation flyer'}
+                {f.flyerUrl ? 'Replace & crop flyer' : 'Upload donation flyer'}
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   className="sr-only"
-                  onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
                     const file = e.target.files?.[0]
                     e.target.value = ''
                     if (!file) return
-                    try {
-                      const url = await uploadOrgAsset(file, 'flyer', st.orgId)
-                      dirtyRef.current = true
-                      setF((prev) => ({ ...prev, flyerUrl: url }))
-                      toast('Flyer attached — click Save changes below to keep it')
-                    } catch (ex) {
-                      toast(ex instanceof Error ? ex.message : 'Invalid flyer image', 'error')
-                    }
+                    setPendingFlyer(file)
                   }}
                 />
               </label>
@@ -289,6 +288,25 @@ function Profile() {
               )}
             </div>
           </div></Card>
+        <FlyerCropModal
+          file={pendingFlyer}
+          busy={uploadingFlyer}
+          onCancel={() => { if (!uploadingFlyer) setPendingFlyer(null) }}
+          onConfirm={async (croppedFile) => {
+            setUploadingFlyer(true)
+            try {
+              const url = await uploadOrgAsset(croppedFile, 'flyer', st.orgId)
+              dirtyRef.current = true
+              setF((prev) => ({ ...prev, flyerUrl: url }))
+              setPendingFlyer(null)
+              toast('Cropped flyer attached — click Save changes below to keep it')
+            } catch (ex) {
+              toast(ex instanceof Error ? ex.message : 'Invalid flyer image', 'error')
+            } finally {
+              setUploadingFlyer(false)
+            }
+          }}
+        />
         <div className="flex justify-end"><Button size="lg" onClick={save}>Save changes</Button></div>
       </div>
       <Card className="h-fit space-y-4"><CardHeader title="Public visibility" desc="Choose what appears on public pages." />
@@ -642,6 +660,8 @@ function Verification() {
     proofDoc: st.org.verificationProof?.proofDoc || '',
   })
   const [flyerUrl, setFlyerUrl] = useState(st.org.flyerUrl || '')
+  const [pendingFlyer, setPendingFlyer] = useState<File | null>(null)
+  const [uploadingFlyer, setUploadingFlyer] = useState(false)
   const [evErr, setEvErr] = useState('')
   const [bank, setBank] = useState({ bank: st.org.bank.bank, name: st.org.bank.name, number: st.org.bank.number })
 
@@ -799,30 +819,29 @@ function Verification() {
               <Input disabled={locked} type="url" value={evForm.mapsUrl} onChange={(e) => { dirtyRef.current = true; setEvForm({ ...evForm, mapsUrl: e.target.value }) }} placeholder="https://maps.google.com/..." />
             </Field>
           </div>
-          <Field label="Official donation flyer" hint="Upload your appeal or programme flyer (PNG, JPG or WebP up to 2 MB).">
+          <Field label="Official donation flyer" hint="Upload your appeal or programme flyer and crop it to fit your Explore card (PNG, JPG or WebP up to 2 MB).">
             <div className="space-y-2.5">
-              {flyerUrl && <img src={flyerUrl} alt="Donation flyer preview" className="max-h-40 rounded border border-sand-200 bg-ivory-50 object-contain p-1" />}
+              {flyerUrl && (
+                <div className="rounded-xl border border-sand-200 bg-ivory-50 p-1.5 max-w-xs">
+                  <div className="aspect-[16/7] w-full overflow-hidden rounded-lg bg-pine-900">
+                    <img src={flyerUrl} alt="Donation flyer preview" className="w-full h-full object-cover block" />
+                  </div>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-3">
                 <label className={cn('inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink', locked ? 'opacity-50 pointer-events-none' : 'hover:bg-ivory-50 cursor-pointer')}>
                   <Upload size={14} />
-                  {flyerUrl ? 'Replace flyer' : 'Upload donation flyer'}
+                  {flyerUrl ? 'Replace & crop flyer' : 'Upload donation flyer'}
                   <input
                     type="file"
                     disabled={locked}
                     accept="image/png,image/jpeg,image/webp"
                     className="sr-only"
-                    onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
                       const file = e.target.files?.[0]
                       e.target.value = ''
                       if (!file) return
-                      try {
-                        const url = await uploadOrgAsset(file, 'flyer', st.orgId)
-                        dirtyRef.current = true
-                        setFlyerUrl(url)
-                        toast('Donation flyer attached — click Submit to save')
-                      } catch (ex) {
-                        toast(ex instanceof Error ? ex.message : 'Invalid file', 'error')
-                      }
+                      setPendingFlyer(file)
                     }}
                   />
                 </label>
@@ -830,6 +849,25 @@ function Verification() {
               </div>
             </div>
           </Field>
+          <FlyerCropModal
+            file={pendingFlyer}
+            busy={uploadingFlyer}
+            onCancel={() => { if (!uploadingFlyer) setPendingFlyer(null) }}
+            onConfirm={async (croppedFile) => {
+              setUploadingFlyer(true)
+              try {
+                const url = await uploadOrgAsset(croppedFile, 'flyer', st.orgId)
+                dirtyRef.current = true
+                setFlyerUrl(url)
+                setPendingFlyer(null)
+                toast('Cropped donation flyer attached — click Submit to save')
+              } catch (ex) {
+                toast(ex instanceof Error ? ex.message : 'Invalid file', 'error')
+              } finally {
+                setUploadingFlyer(false)
+              }
+            }}
+          />
           <Field label="Official letterhead / CAC certificate" hint="PNG, JPG, WebP image or PDF up to 2 MB (optional).">
             <div className="flex flex-wrap items-center gap-3">
               <label className={cn('inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink', locked ? 'opacity-50 pointer-events-none' : 'hover:bg-ivory-50 cursor-pointer')}>

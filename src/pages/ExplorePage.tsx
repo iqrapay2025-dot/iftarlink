@@ -100,6 +100,11 @@ function ShareIftarControl({
   kind,
   summaryLine,
   sharePath,
+  dateLabel,
+  venue,
+  fundingLine,
+  bank,
+  topItemsLine,
   className,
 }: {
   eventId: string
@@ -110,6 +115,11 @@ function ShareIftarControl({
   kind: 'appeal' | 'iftar'
   summaryLine?: string
   sharePath?: string
+  dateLabel?: string
+  venue?: string
+  fundingLine?: string
+  bank?: { bank?: string; name?: string; number?: string }
+  topItemsLine?: string
   className?: string
 }) {
   const toast = useToast()
@@ -136,10 +146,51 @@ function ShareIftarControl({
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'
   const shareUrl = `${origin}${sharePath || `/e/${eventId}`}`
   const loc = [city, state && state !== city ? state : ''].filter(Boolean).join(', ')
-  const shareText =
+  const hasBank = Boolean(bank?.bank || bank?.number || bank?.name)
+
+  const shareText = (() => {
+    if (kind === 'appeal') {
+      const blocks: string[] = [
+        `🌙 *Assalamu alaikum!*`,
+        `*${orgName}*${loc ? ` _(${loc})_` : ''} is seeking your support for *${eventName}*.`,
+      ]
+      const meta: string[] = []
+      if (dateLabel) meta.push(`📅 *Schedule:* ${dateLabel}`)
+      if (fundingLine) meta.push(`💚 *Progress:* ${fundingLine}`)
+      else if (summaryLine) meta.push(`💚 *Need:* ${summaryLine}`)
+      if (topItemsLine) meta.push(`🍱 *Items Needed:* ${topItemsLine}`)
+      if (meta.length) blocks.push(meta.join('\n'))
+
+      if (hasBank) {
+        const bankLines = [`🏦 *Direct Transfer (₦0 platform fees):*`]
+        if (bank?.bank) bankLines.push(`• Bank: *${bank.bank}*`)
+        if (bank?.number) bankLines.push(`• Account No: *${bank.number}*`)
+        if (bank?.name) bankLines.push(`• Account Name: *${bank.name}*`)
+        blocks.push(bankLines.join('\n'))
+      }
+
+      blocks.push(`_"Whoever feeds a fasting person will have a reward like theirs."_`)
+      blocks.push(`👉 *Support or pledge directly here:*\n${shareUrl}`)
+      return blocks.join('\n\n')
+    }
+
+    const blocks: string[] = [
+      `🌙 *Assalamu alaikum!*`,
+      `*${orgName}*${loc ? ` _(${loc})_` : ''} is hosting *${eventName}*.`,
+    ]
+    const details: string[] = []
+    if (summaryLine) details.push(`📅 *When:* ${summaryLine}`)
+    if (venue) details.push(`📍 *Venue:* ${venue}`)
+    if (details.length) blocks.push(details.join('\n'))
+    blocks.push(`_"Come share a meal, invite a friend, or pledge support."_`)
+    blocks.push(`👉 *See timings, directions & details:*\n${shareUrl}`)
+    return blocks.join('\n\n')
+  })()
+
+  const xShareText =
     kind === 'appeal'
-      ? `Assalamu alaikum! ${orgName}${loc ? ` (${loc})` : ''} is raising support for ${eventName}${summaryLine ? ` (${summaryLine})` : ''}. Support directly (zero fees) or pledge food: ${shareUrl}`
-      : `Assalamu alaikum! ${orgName}${loc ? ` (${loc})` : ''} is hosting ${eventName}${summaryLine ? ` · ${summaryLine}` : ''}. See timings, directions, or pledge food: ${shareUrl}`
+      ? `Assalamu alaikum!\n\n${orgName}${loc ? ` (${loc})` : ''} is raising support for ${eventName}${summaryLine ? ` — ${summaryLine}` : ''}.\n${hasBank && bank?.bank && bank?.number ? `${bank.bank}: ${bank.number}${bank.name ? ` (${bank.name})` : ''}\n` : ''}\nSupport directly (₦0 fees):\n${shareUrl}`
+      : `Assalamu alaikum!\n\n${orgName}${loc ? ` (${loc})` : ''} is hosting ${eventName}${summaryLine ? ` · ${summaryLine}` : ''}.\n\nDetails & directions:\n${shareUrl}`
 
   const handleClick = async () => {
     const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
@@ -195,23 +246,35 @@ function ShareIftarControl({
           <button
             type="button"
             onClick={() => {
+              navigator.clipboard?.writeText(shareText)
+              toast('Formatted message copied — paste directly into WhatsApp or Telegram')
+              setOpen(false)
+            }}
+            className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-xs font-semibold text-ink hover:bg-ivory-50 transition-colors text-left"
+          >
+            <Copy size={13} className="text-pine-700 shrink-0" />
+            Copy formatted message
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               navigator.clipboard?.writeText(shareUrl)
               toast('Appeal link copied — paste in any group or chat')
               setOpen(false)
             }}
             className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-xs font-semibold text-ink hover:bg-ivory-50 transition-colors text-left"
           >
-            <Copy size={13} className="text-pine-700 shrink-0" />
+            <ExternalLink size={13} className="text-pine-700 shrink-0" />
             Copy direct link
           </button>
           <a
-            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`}
+            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(xShareText)}`}
             target="_blank"
             rel="noreferrer"
             onClick={() => setOpen(false)}
             className="flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-xs font-semibold text-ink hover:bg-ivory-50 transition-colors"
           >
-            <ExternalLink size={13} className="text-pine-700 shrink-0" />
+            <Share2 size={13} className="text-pine-700 shrink-0" />
             Share on X
           </a>
         </div>
@@ -295,6 +358,7 @@ function IftarVenueCard({ ev, distanceLabel }: { ev: DiscoverIftar; distanceLabe
             city={ev.city}
             state={ev.state}
             kind="iftar"
+            venue={fullLoc}
             summaryLine={`${fmtDate(ev.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ev.time}`}
             className={!mapsHref ? 'ml-auto' : undefined}
           />
@@ -886,6 +950,22 @@ export function ExplorePage() {
                           state={a.state}
                           kind="appeal"
                           sharePath={isProgAppeal ? '/explore' : undefined}
+                          dateLabel={
+                            isProgAppeal
+                              ? `${fmtDate(a.date, { day: 'numeric', month: 'short', year: 'numeric' })}${a.endDate ? ` – ${fmtDate(a.endDate, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`
+                              : `${fmtDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${a.time}`
+                          }
+                          fundingLine={
+                            a.funding.target > 0
+                              ? `${formatMoney(shownFund, a.currency)} raised of ${formatMoney(a.funding.target, a.currency)} (${pct}%)${a.funding.stillNeeded > 0 ? ` — ${formatMoney(a.funding.stillNeeded, a.currency)} left` : ' — Goal reached!'}`
+                              : undefined
+                          }
+                          topItemsLine={
+                            a.topItems.length > 0
+                              ? a.topItems.map((it) => `${fmt(it.stillNeeded)} ${it.unit} ${it.item.toLowerCase()}`).join(', ')
+                              : undefined
+                          }
+                          bank={hasBank ? a.bank : undefined}
                           summaryLine={
                             a.funding.stillNeeded > 0
                               ? `${formatMoney(a.funding.stillNeeded, a.currency)} still needed`

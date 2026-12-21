@@ -1,6 +1,7 @@
 import { useMemo, useState, type ChangeEvent } from 'react'
 import { Check, ChevronLeft, ChevronRight, Copy, ExternalLink, ImageDown, MapPin, Pencil, Plus, Share2, Users, Clock, CalendarDays, Globe, EyeOff, Link2, Upload } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, Coverage, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Select, Skeleton, StatusBadge, Tabs, Textarea, Toggle, WhatsAppIcon, cn, fmt, formatMoney, useLoading, useToast } from '../components/ui'
+import { FlyerCropModal } from '../components/FlyerCropModal'
 import { UpdateGraphicModal } from '../components/UpdateGraphicModal'
 import { Link, navigate } from '../lib/router'
 import { useStore } from '../lib/store'
@@ -102,6 +103,8 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
     copyRoles: true,
   })
   const [bank, setBank] = useState({ bank: st.org.bank.bank || '', name: st.org.bank.name || '', number: st.org.bank.number || '' })
+  const [pendingFlyer, setPendingFlyer] = useState<File | null>(null)
+  const [uploadingFlyer, setUploadingFlyer] = useState(false)
   const [err, setErr] = useState<Record<string, string>>({})
   const [confirmDate, setConfirmDate] = useState(false)
   const pledgeCount = mode === 'edit' && event ? st.contributions.filter((c) => c.eventId === event.id && c.status !== 'withdrawn').length : 0
@@ -252,32 +255,29 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
           Donors pay your official bank account directly and enter their amount on the public page—updating progress immediately while waiting for your confirmation in <b>Financial records</b>.
         </p>
       </div>
-      <Field label="Donation flyer (optional)" hideOptional hint="Upload an official event or appeal flyer (PNG, JPG or WebP up to 2 MB). Shown on the public page and reviewed by admins.">
+      <Field label="Donation flyer (optional)" hideOptional hint="Upload an official event or appeal flyer and crop it to fit your Explore card (PNG, JPG or WebP up to 2 MB).">
         <div className="space-y-2.5">
           {f.flyerUrl && (
-            <div className="rounded-lg border border-sand-200 bg-ivory-50 p-2 inline-block">
-              <img src={f.flyerUrl} alt="Event donation flyer" className="max-h-44 w-auto rounded object-contain" />
+            <div className="rounded-xl border border-sand-200 bg-ivory-50 p-1.5 max-w-xs">
+              <div className="aspect-[16/7] w-full overflow-hidden rounded-lg bg-pine-900">
+                <img src={f.flyerUrl} alt="Event donation flyer" className="w-full h-full object-cover block" />
+              </div>
+              <p className="text-[11px] text-muted mt-1">Explore card header preview</p>
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-sand-300 text-xs font-semibold text-ink hover:bg-ivory-50 cursor-pointer">
               <Upload size={14} />
-              {f.flyerUrl ? 'Replace flyer' : 'Upload flyer'}
+              {f.flyerUrl ? 'Replace & crop flyer' : 'Upload flyer'}
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 className="sr-only"
-                onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
                   const file = e.target.files?.[0]
                   e.target.value = ''
                   if (!file) return
-                  try {
-                    const url = await uploadOrgAsset(file, 'event-flyer', st.orgId)
-                    setF((prev) => ({ ...prev, flyerUrl: url }))
-                    toast('Flyer attached')
-                  } catch (ex) {
-                    toast(ex instanceof Error ? ex.message : 'Invalid flyer image', 'error')
-                  }
+                  setPendingFlyer(file)
                 }}
               />
             </label>
@@ -289,6 +289,24 @@ function EventForm({ event, mode, onDone, onCancel }: { event?: IftarEvent; mode
           </div>
         </div>
       </Field>
+      <FlyerCropModal
+        file={pendingFlyer}
+        busy={uploadingFlyer}
+        onCancel={() => { if (!uploadingFlyer) setPendingFlyer(null) }}
+        onConfirm={async (croppedFile) => {
+          setUploadingFlyer(true)
+          try {
+            const url = await uploadOrgAsset(croppedFile, 'event-flyer', st.orgId)
+            setF((prev) => ({ ...prev, flyerUrl: url }))
+            setPendingFlyer(null)
+            toast('Cropped flyer attached')
+          } catch (ex) {
+            toast(ex instanceof Error ? ex.message : 'Invalid flyer image', 'error')
+          } finally {
+            setUploadingFlyer(false)
+          }
+        }}
+      />
       <Field label="Notes" hideOptional hint="Internal notes are never shown publicly."><Textarea value={f.notes} placeholder="Optional internal planning notes for the committee" onChange={(e) => setF((prev) => ({ ...prev, notes: e.target.value }))} /></Field>
       <Toggle checked={f.publish} onChange={(v) => setF((prev) => ({ ...prev, publish: v }))} label="Make this event public" desc="Publishes a shareable page. You can switch it back to private at any time." />
       {dup && (
