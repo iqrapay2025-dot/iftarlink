@@ -54,18 +54,20 @@ export default async function handler(req, res) {
       return res.status(503).json({ error: 'Discovery service not configured' })
     }
 
-    const [{ data: orgs, error: orgErr }, { data: events, error: evErr }, { data: reqs, error: reqErr }, { data: contribs, error: conErr }] =
+    const [{ data: orgs, error: orgErr }, { data: events, error: evErr }, { data: reqs, error: reqErr }, { data: contribs, error: conErr }, { data: progs, error: progErr }] =
       await Promise.all([
-        sb.from('organisations').select('id, name, address, city, country, timezone, currency, verification_status, bank_details'),
+        sb.from('organisations').select('id, name, address, city, country, phone, email, timezone, currency, verification_status, bank_details'),
         sb.from('iftar_events').select('id, organisation_id, programme_id, name, day_number, event_date, serve_time, venue, expected_guests, status').in('status', ['published', 'completed']),
         sb.from('food_requirements').select('id, event_id, item, required_qty, unit'),
         sb.from('contributions').select('organisation_id, event_id, requirement_id, kind, pledged_qty, received_qty, amount_ngn, status'),
+        sb.from('ramadan_programmes').select('id, organisation_id, name, start_date, end_date, status'),
       ])
 
     if (orgErr) return res.status(500).json({ error: orgErr.message })
     if (evErr) return res.status(500).json({ error: evErr.message })
     if (reqErr) return res.status(500).json({ error: reqErr.message })
     if (conErr) return res.status(500).json({ error: conErr.message })
+    if (progErr) return res.status(500).json({ error: progErr.message })
 
     const orgMap = new Map((orgs || []).map((o) => [o.id, o]))
     const reqsByEvent = new Map()
@@ -104,6 +106,12 @@ export default async function handler(req, res) {
     const appeals = []
     const iftars = []
     const citySet = new Set()
+    const orgsWithEventAppeal = new Set()
+    const progsByOrg = new Map()
+    for (const p of progs || []) {
+      if (!progsByOrg.has(p.organisation_id)) progsByOrg.set(p.organisation_id, [])
+      progsByOrg.get(p.organisation_id).push(p)
+    }
 
     for (const ev of events || []) {
       const org = orgMap.get(ev.organisation_id)
@@ -212,7 +220,9 @@ export default async function handler(req, res) {
           (funding.target > 0 && moneyDone && (itemSummaries.length === 0 || itemsDone)) ||
           (funding.target === 0 && itemSummaries.length > 0 && itemsDone)
 
+        orgsWithEventAppeal.add(org.id)
         appeals.push({
+          appealType: 'event',
           eventId: ev.id,
           eventName: ev.name,
           day: ev.day_number,
@@ -242,6 +252,64 @@ export default async function handler(req, res) {
           isToday,
         })
       }
+    }
+
+    for (const org of orgs || []) {
+      if (org.verification_status !== 'verified' || orgsWithEventAppeal.has(org.id)) continue
+      const bd = org.bank_details && typeof org.bank_details === 'object' ? org.bank_details : {}
+      const programmeFunding = bd.programmeFunding && typeof bd.programmeFunding === 'object' ? bd.programmeFunding : {}
+      const vp = bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}
+      const orgProgs = progsByOrg.get(org.id) || []
+      const activeProg = orgProgs.find((p) => p.status === 'active') || orgProgs[0] || null
+      const progCfg = activeProg ? programmeFunding[activeProg.id] : Object.values(programmeFunding).find((c) => Number(c?.target) > 0)
+      const hasBank = Boolean(bd.bank || bd.number || bd.name)
+      const hasProgTarget = Number(progCfg?.target || 0) > 0
+      if (!activeProg && !hasBank && !hasProgTarget) continue
+
+      const today = todayIsoInTz(org.timezone || 'Africa/Lagos')
+      const city = String(org.city || '').trim()
+      const state = String(vp.state || '').trim()
+      const mapsUrl = safeMapsUrl(vp.mapsUrl)
+      const coords = extractCoords(vp)
+      if (city) citySet.add(city)
+
+      const orgFinRows = (contribs || []).filter((c) => c.kind === 'financial' && c.organisation_id === org.id)
+      const funding = computeFundingSummary(progCfg, orgFinRows)
+      const completed = funding.target > 0 && funding.stillNeeded <= 0
+
+      appeals.push({
+        appealType: 'programme',
+        eventId: `org-${org.id}`,
+        eventName: activeProg?.name || 'Ramadan Iftar Appeal',
+        day: 0,
+        date: activeProg?.start_date || today,
+        endDate: activeProg?.end_date || '',
+        time: 'Ramadan programme',
+        venue: org.address || city,
+        orgName: org.name,
+        city,
+        state,
+        country: org.country || 'Nigeria',
+        phone: org.phone || '',
+        email: org.email || '',
+        mapsUrl,
+        lat: coords.lat,
+        lng: coords.lng,
+        currency: org.currency || 'NGN',
+        logoUrl: bd.logoUrl || '',
+        flyerUrl: String(bd.flyerUrl || ''),
+        verification: 'verified',
+        bank: { bank: bd.bank || '', name: bd.name || '', number: bd.number || '' },
+        funding,
+        topItems: [],
+        itemsCoveredPct: 0,
+        itemsReceivedPct: 0,
+        itemsPledgedOnlyPct: 0,
+        itemsNeededPct: 0,
+        itemsCount: 0,
+        completed,
+        isToday: false,
+      })
     }
 
     appeals.sort((a, b) => {

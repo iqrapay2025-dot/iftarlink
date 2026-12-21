@@ -289,11 +289,12 @@ const server = http.createServer(async (req, res) => {
 
       const sb = getSupabaseAdmin()
       if (sb) {
-        const [{ data: orgs }, { data: events }, { data: reqs }, { data: contribs }] = await Promise.all([
-          sb.from('organisations').select('id, name, address, city, country, timezone, currency, verification_status, bank_details'),
+        const [{ data: orgs }, { data: events }, { data: reqs }, { data: contribs }, { data: progs }] = await Promise.all([
+          sb.from('organisations').select('id, name, address, city, country, phone, email, timezone, currency, verification_status, bank_details'),
           sb.from('iftar_events').select('id, organisation_id, programme_id, name, day_number, event_date, serve_time, venue, expected_guests, status').in('status', ['published', 'completed']),
           sb.from('food_requirements').select('id, event_id, item, required_qty, unit'),
           sb.from('contributions').select('organisation_id, event_id, requirement_id, kind, pledged_qty, received_qty, amount_ngn, status'),
+          sb.from('ramadan_programmes').select('id, organisation_id, name, start_date, end_date, status'),
         ])
         if (orgs && events) {
           const orgMap = new Map(orgs.map((o) => [o.id, o]))
@@ -322,6 +323,12 @@ const server = http.createServer(async (req, res) => {
           const appeals = []
           const iftars = []
           const citySet = new Set()
+          const orgsWithEventAppeal = new Set()
+          const progsByOrg = new Map()
+          for (const p of progs || []) {
+            if (!progsByOrg.has(p.organisation_id)) progsByOrg.set(p.organisation_id, [])
+            progsByOrg.get(p.organisation_id).push(p)
+          }
 
           for (const ev of events) {
             const org = orgMap.get(ev.organisation_id)
@@ -391,7 +398,9 @@ const server = http.createServer(async (req, res) => {
                 ev.status === 'completed' ||
                 (funding.target > 0 && moneyDone && (itemSums.length === 0 || itemsDone)) ||
                 (funding.target === 0 && itemSums.length > 0 && itemsDone)
+              orgsWithEventAppeal.add(org.id)
               appeals.push({
+                appealType: 'event',
                 eventId: ev.id,
                 eventName: ev.name,
                 day: ev.day_number,
@@ -422,6 +431,59 @@ const server = http.createServer(async (req, res) => {
             }
           }
 
+          for (const org of orgs) {
+            if (org.verification_status !== 'verified' || orgsWithEventAppeal.has(org.id)) continue
+            const bd = org.bank_details && typeof org.bank_details === 'object' ? org.bank_details : {}
+            const progFund = bd.programmeFunding && typeof bd.programmeFunding === 'object' ? bd.programmeFunding : {}
+            const vp = bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}
+            const orgProgs = progsByOrg.get(org.id) || []
+            const activeProg = orgProgs.find((p) => p.status === 'active') || orgProgs[0] || null
+            const progCfg = activeProg ? progFund[activeProg.id] : Object.values(progFund).find((c) => Number(c?.target) > 0)
+            const hasBank = Boolean(bd.bank || bd.number || bd.name)
+            const hasProgTarget = Number(progCfg?.target || 0) > 0
+            if (!activeProg && !hasBank && !hasProgTarget) continue
+
+            const today = todayInTz(org.timezone || 'Africa/Lagos')
+            const city = String(org.city || '').trim()
+            if (city) citySet.add(city)
+            const orgFinRows = (contribs || []).filter((c) => c.kind === 'financial' && c.organisation_id === org.id)
+            const funding = computeFundingSummary(progCfg, orgFinRows)
+            const completed = funding.target > 0 && funding.stillNeeded <= 0
+
+            appeals.push({
+              appealType: 'programme',
+              eventId: `org-${org.id}`,
+              eventName: activeProg?.name || 'Ramadan Iftar Appeal',
+              day: 0,
+              date: activeProg?.start_date || today,
+              endDate: activeProg?.end_date || '',
+              time: 'Ramadan programme',
+              venue: org.address || city,
+              orgName: org.name,
+              city,
+              state: String(vp.state || '').trim(),
+              country: org.country || 'Nigeria',
+              phone: org.phone || '',
+              email: org.email || '',
+              mapsUrl: safeUrl(vp.mapsUrl),
+              ...extractCoordsFromVp(vp),
+              currency: org.currency || 'NGN',
+              logoUrl: bd.logoUrl || '',
+              flyerUrl: String(bd.flyerUrl || ''),
+              verification: 'verified',
+              bank: { bank: bd.bank || '', name: bd.name || '', number: bd.number || '' },
+              funding,
+              topItems: [],
+              itemsCoveredPct: 0,
+              itemsReceivedPct: 0,
+              itemsPledgedOnlyPct: 0,
+              itemsNeededPct: 0,
+              itemsCount: 0,
+              completed,
+              isToday: false,
+            })
+          }
+
           appeals.sort((a, b) => (a.completed !== b.completed ? (a.completed ? 1 : -1) : a.isToday !== b.isToday ? (a.isToday ? -1 : 1) : String(a.date).localeCompare(String(b.date))))
           iftars.sort((a, b) => {
             if (a.isToday !== b.isToday) return a.isToday ? -1 : 1
@@ -435,14 +497,21 @@ const server = http.createServer(async (req, res) => {
       }
 
       // SQLite local branch
-      const orgRows = db.prepare('SELECT id, name, address, city, country, timezone, currency, verification, bank_json FROM organisations').all()
+      const orgRows = db.prepare('SELECT id, name, address, city, country, phone, email, timezone, currency, verification, bank_json FROM organisations').all()
       const orgMap = new Map(orgRows.map((o) => [o.id, o]))
       const evRows = db
         .prepare("SELECT id, org_id, programme_id, name, day, date, time, venue, expected, status FROM iftar_events WHERE status IN ('published', 'completed')")
         .all()
+      const progRows = db.prepare('SELECT id, org_id, name, start_date, end_date, status FROM ramadan_programmes').all()
+      const progsByOrgSqlite = new Map()
+      for (const p of progRows) {
+        if (!progsByOrgSqlite.has(p.org_id)) progsByOrgSqlite.set(p.org_id, [])
+        progsByOrgSqlite.get(p.org_id).push(p)
+      }
       const appeals = []
       const iftars = []
       const citySet = new Set()
+      const orgsWithEventAppealSqlite = new Set()
 
       for (const ev of evRows) {
         const org = orgMap.get(ev.org_id)
@@ -516,7 +585,9 @@ const server = http.createServer(async (req, res) => {
             ev.status === 'completed' ||
             (funding.target > 0 && moneyDone && (itemSums.length === 0 || itemsDone)) ||
             (funding.target === 0 && itemSums.length > 0 && itemsDone)
+          orgsWithEventAppealSqlite.add(org.id)
           appeals.push({
+            appealType: 'event',
             eventId: ev.id,
             eventName: ev.name,
             day: ev.day,
@@ -545,6 +616,64 @@ const server = http.createServer(async (req, res) => {
             isToday,
           })
         }
+      }
+
+      for (const org of orgRows) {
+        if (org.verification !== 'verified' || orgsWithEventAppealSqlite.has(org.id)) continue
+        let bd = {}
+        try {
+          bd = JSON.parse(org.bank_json || '{}')
+        } catch {
+          bd = {}
+        }
+        const progFund = bd.programmeFunding && typeof bd.programmeFunding === 'object' ? bd.programmeFunding : {}
+        const vp = bd.verificationProof && typeof bd.verificationProof === 'object' ? bd.verificationProof : {}
+        const orgProgs = progsByOrgSqlite.get(org.id) || []
+        const activeProg = orgProgs.find((p) => p.status === 'active') || orgProgs[0] || null
+        const progCfg = activeProg ? progFund[activeProg.id] : Object.values(progFund).find((c) => Number(c?.target) > 0)
+        const hasBank = Boolean(bd.bank || bd.number || bd.name)
+        const hasProgTarget = Number(progCfg?.target || 0) > 0
+        if (!activeProg && !hasBank && !hasProgTarget) continue
+
+        const today = todayInTz(org.timezone || 'Africa/Lagos')
+        const city = String(org.city || '').trim()
+        if (city) citySet.add(city)
+        const finRows = db.prepare('SELECT amount, status FROM financial_records WHERE org_id = ?').all(org.id)
+        const funding = computeFundingSummary(progCfg, finRows)
+        const completed = funding.target > 0 && funding.stillNeeded <= 0
+
+        appeals.push({
+          appealType: 'programme',
+          eventId: `org-${org.id}`,
+          eventName: activeProg?.name || 'Ramadan Iftar Appeal',
+          day: 0,
+          date: activeProg?.start_date || today,
+          endDate: activeProg?.end_date || '',
+          time: 'Ramadan programme',
+          venue: org.address || city,
+          orgName: org.name,
+          city,
+          state: String(vp.state || '').trim(),
+          country: org.country || 'Nigeria',
+          phone: org.phone || '',
+          email: org.email || '',
+          mapsUrl: safeUrl(vp.mapsUrl),
+          ...extractCoordsFromVp(vp),
+          currency: org.currency || 'NGN',
+          logoUrl: bd.logoUrl || '',
+          flyerUrl: String(bd.flyerUrl || ''),
+          verification: 'verified',
+          bank: { bank: bd.bank || '', name: bd.name || '', number: bd.number || '' },
+          funding,
+          topItems: [],
+          itemsCoveredPct: 0,
+          itemsReceivedPct: 0,
+          itemsPledgedOnlyPct: 0,
+          itemsNeededPct: 0,
+          itemsCount: 0,
+          completed,
+          isToday: false,
+        })
       }
 
       appeals.sort((a, b) => (a.completed !== b.completed ? (a.completed ? 1 : -1) : a.isToday !== b.isToday ? (a.isToday ? -1 : 1) : String(a.date).localeCompare(String(b.date))))

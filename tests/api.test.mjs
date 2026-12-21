@@ -712,4 +712,52 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
     assert.equal(notifyRes.status, 200)
     assert.equal(notifyRes.json.ok, true)
   })
+
+  it('13. Verified organisation with active programme and 0 published events appears on /api/public/discover', async () => {
+    process.env.IFTARLINK_DB_PATH = dbPath
+    const { db } = await import('../server/db.mjs')
+
+    const orgId = 'org_prog_only_qa'
+    db.prepare(
+      `INSERT OR REPLACE INTO organisations (id, name, slug, address, city, country, phone, email, timezone, currency, locale, plan_json, verification, bank_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      orgId,
+      'Programme Only Mosque QA',
+      'programme-only-mosque-qa',
+      '5 Harmony Close',
+      'Lagos',
+      'Nigeria',
+      '+2348000000099',
+      'progonly@example.org',
+      'Africa/Lagos',
+      'NGN',
+      'en-NG',
+      '{}',
+      'verified',
+      JSON.stringify({
+        bank: 'Jaiz Bank',
+        name: 'Programme Only Mosque QA',
+        number: '0099887766',
+        programmeFunding: {
+          prog_only_qa: { target: 250000, tracking: 'pledged_and_received', note: 'Ramadan food packs' },
+        },
+      }),
+    )
+    db.prepare(
+      `INSERT OR REPLACE INTO ramadan_programmes (id, org_id, name, season, start_date, end_date, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run('prog_only_qa', orgId, 'Ramadan Food Bank 2027', '2027', '2027-02-08', '2027-03-09', 'active', '')
+
+    const disc = await req('/api/public/discover')
+    assert.equal(disc.status, 200)
+    const found = disc.json.appeals.find((a) => a.eventId === `org-${orgId}`)
+    assert.ok(found, 'verified org with programme and 0 events must appear in appeals')
+    assert.equal(found.appealType, 'programme')
+    assert.equal(found.eventName, 'Ramadan Food Bank 2027')
+    assert.equal(found.funding.target, 250000)
+    assert.equal(found.bank.number, '0099887766')
+
+    db.prepare('DELETE FROM organisations WHERE id = ?').run(orgId)
+  })
 })

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Banknote, Bell, CalendarDays, Check, CheckCircle2, Clock, Copy, ExternalLink, HandHeart, LocateFixed, MapPin, Navigation, Share2, ShieldCheck, Users, X } from 'lucide-react'
-import { Alert, Badge, Button, Card, Coverage, EmptyState, Reveal, SearchInput, Select, Skeleton, WhatsAppIcon, cn, fmt, formatMoney, useToast } from '../components/ui'
+import { ArrowRight, Banknote, Bell, CalendarDays, Check, CheckCircle2, Clock, Copy, ExternalLink, HandHeart, LocateFixed, Mail, MapPin, Navigation, Phone, Share2, ShieldCheck, Users, X } from 'lucide-react'
+import { Alert, Badge, Button, Card, Coverage, EmptyState, Modal, Reveal, SearchInput, Select, Skeleton, WhatsAppIcon, cn, fmt, formatMoney, useToast } from '../components/ui'
 import { CtaBand } from '../components/SiteLayout'
 import { fmtDate, type FundingTrackingMode } from '../lib/data'
 import { formatDistanceLabel, haversineKm, NIGERIAN_STATES, normalizeNigerianState, resolveOrgCoords } from '../lib/locations'
@@ -9,16 +9,20 @@ import { clearSavedUserLocation, getSavedUserLocation, requestUserLocation } fro
 import { buildDirectionsUrl, safeImageSrc } from '../lib/trust'
 
 export interface DiscoverAppeal {
+  appealType?: 'event' | 'programme'
   eventId: string
   eventName: string
   day: number
   date: string
+  endDate?: string
   time: string
   venue: string
   orgName: string
   city: string
   state?: string
   country: string
+  phone?: string
+  email?: string
   mapsUrl?: string
   lat?: number | null
   lng?: number | null
@@ -95,6 +99,7 @@ function ShareIftarControl({
   state,
   kind,
   summaryLine,
+  sharePath,
   className,
 }: {
   eventId: string
@@ -104,6 +109,7 @@ function ShareIftarControl({
   state?: string
   kind: 'appeal' | 'iftar'
   summaryLine?: string
+  sharePath?: string
   className?: string
 }) {
   const toast = useToast()
@@ -128,7 +134,7 @@ function ShareIftarControl({
   }, [open])
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://iftarlink.vercel.app'
-  const shareUrl = `${origin}/e/${eventId}`
+  const shareUrl = `${origin}${sharePath || `/e/${eventId}`}`
   const loc = [city, state && state !== city ? state : ''].filter(Boolean).join(', ')
   const shareText =
     kind === 'appeal'
@@ -307,6 +313,7 @@ export function ExplorePage() {
   const [loading, setLoading] = useState(true)
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(() => getSavedUserLocation())
   const [locating, setLocating] = useState(false)
+  const [selectedAppeal, setSelectedAppeal] = useState<DiscoverAppeal | null>(null)
   const [pushSupported] = useState(() => isPushSupported())
   const [iosNeedsInstall] = useState(() => isIosSafariWithoutStandalone())
   const [alertsOn, setAlertsOn] = useState(false)
@@ -742,7 +749,8 @@ export function ExplorePage() {
                   const itemsReceived = Math.min(itemsCovered, Math.max(0, Number(a.itemsReceivedPct ?? 0)))
                   const itemsPledgedOnly = Math.max(itemsCovered - itemsReceived, 0)
                   const itemsNeeded = Math.max(100 - itemsCovered, 0)
-                  const hasSupplyTrack = (a.itemsCount ?? a.topItems.length) > 0 || itemsCovered > 0 || a.funding.target === 0
+                  const isProgAppeal = a.appealType === 'programme'
+                  const hasSupplyTrack = !isProgAppeal && ((a.itemsCount ?? a.topItems.length) > 0 || itemsCovered > 0 || a.funding.target === 0)
                   const fundReceivedOnly = Math.max(0, a.funding.received)
                   const fundPledgedOnly = Math.max(a.funding.pledged - a.funding.received, 0)
                   const bannerImg = safeImageSrc(a.flyerUrl) || '/images/explore-community.jpg?v=2'
@@ -777,7 +785,11 @@ export function ExplorePage() {
 
                           <div>
                             <h3 className="font-bold text-base sm:text-lg text-pine-950 leading-snug">{a.eventName}</h3>
-                            <p className="text-xs text-muted mt-0.5">{fmtDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })} · {a.time}</p>
+                            <p className="text-xs text-muted mt-0.5">
+                              {isProgAppeal
+                                ? `${fmtDate(a.date, { day: 'numeric', month: 'short', year: 'numeric' })}${a.endDate ? ` – ${fmtDate(a.endDate, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''} · Ramadan programme`
+                                : `${fmtDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${a.time}`}
+                            </p>
                           </div>
 
                           {a.funding.target > 0 && (
@@ -855,10 +867,17 @@ export function ExplorePage() {
                       </div>
 
                       <div className="px-4 sm:px-5 pb-4 sm:pb-5 flex items-center gap-2">
-                        <Button size="md" variant={a.completed ? 'secondary' : 'primary'} className="flex-1 min-w-0" to={`/e/${a.eventId}`}>
-                          {a.completed ? 'View completed appeal' : 'Donate or pledge'}
-                          <ArrowRight size={15} />
-                        </Button>
+                        {isProgAppeal ? (
+                          <Button size="md" variant={a.completed ? 'secondary' : 'primary'} className="flex-1 min-w-0" onClick={() => setSelectedAppeal(a)}>
+                            {a.completed ? 'View completed appeal' : 'Support directly'}
+                            <ArrowRight size={15} />
+                          </Button>
+                        ) : (
+                          <Button size="md" variant={a.completed ? 'secondary' : 'primary'} className="flex-1 min-w-0" to={`/e/${a.eventId}`}>
+                            {a.completed ? 'View completed appeal' : 'Donate or pledge'}
+                            <ArrowRight size={15} />
+                          </Button>
+                        )}
                         <ShareIftarControl
                           eventId={a.eventId}
                           eventName={a.eventName}
@@ -866,6 +885,7 @@ export function ExplorePage() {
                           city={a.city}
                           state={a.state}
                           kind="appeal"
+                          sharePath={isProgAppeal ? '/explore' : undefined}
                           summaryLine={
                             a.funding.stillNeeded > 0
                               ? `${formatMoney(a.funding.stillNeeded, a.currency)} still needed`
@@ -943,6 +963,98 @@ export function ExplorePage() {
           </div>
         )}
       </section>
+      <Modal
+        open={Boolean(selectedAppeal)}
+        onClose={() => setSelectedAppeal(null)}
+        title={selectedAppeal?.orgName || 'Support verified appeal'}
+        desc={selectedAppeal ? `${selectedAppeal.eventName} · ${[selectedAppeal.city, selectedAppeal.state && selectedAppeal.state !== selectedAppeal.city ? selectedAppeal.state : '', selectedAppeal.country].filter(Boolean).join(', ')}` : undefined}
+        footer={<Button variant="secondary" onClick={() => setSelectedAppeal(null)}>Close</Button>}
+      >
+        {selectedAppeal && (() => {
+          const shownFund = selectedAppeal.funding.tracking === 'received_only' ? selectedAppeal.funding.received : selectedAppeal.funding.pledged
+          const pct = selectedAppeal.funding.target > 0 ? Math.min(Math.round((shownFund / selectedAppeal.funding.target) * 100), 100) : 0
+          const hasBank = Boolean(selectedAppeal.bank?.bank || selectedAppeal.bank?.number || selectedAppeal.bank?.name)
+          const mapsHref = buildDirectionsUrl(selectedAppeal.mapsUrl, [selectedAppeal.venue, selectedAppeal.city, selectedAppeal.country])
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="green"><ShieldCheck size={12} />Verified by IftarLink</Badge>
+                {selectedAppeal.endDate && (
+                  <span className="text-xs text-muted">
+                    {fmtDate(selectedAppeal.date, { day: 'numeric', month: 'short', year: 'numeric' })} – {fmtDate(selectedAppeal.endDate, { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </span>
+                )}
+              </div>
+
+              {selectedAppeal.funding.target > 0 && (
+                <div className="rounded-xl bg-ivory-50 border border-sand-200 p-3.5 space-y-2">
+                  <div className="flex justify-between items-baseline text-sm">
+                    <span className="font-semibold text-ink tabular-nums">
+                      {formatMoney(shownFund, selectedAppeal.currency)} <span className="text-muted font-normal">of {formatMoney(selectedAppeal.funding.target, selectedAppeal.currency)}</span>
+                    </span>
+                    <span className="font-bold text-pine-800 tabular-nums">{pct}%</span>
+                  </div>
+                  <Coverage
+                    required={selectedAppeal.funding.target}
+                    pledged={selectedAppeal.funding.tracking === 'received_only' ? selectedAppeal.funding.received : selectedAppeal.funding.pledged}
+                    received={selectedAppeal.funding.received}
+                    height={9}
+                  />
+                  {selectedAppeal.funding.note && <p className="text-xs text-muted">{selectedAppeal.funding.note}</p>}
+                </div>
+              )}
+
+              {hasBank ? (
+                <div className="rounded-xl border border-pine-200 bg-pine-50/70 p-4 space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-pine-800">Transfer directly (₦0 platform fees)</p>
+                  <div className="space-y-1 text-sm">
+                    {selectedAppeal.bank.bank && <p className="text-muted">Bank: <strong className="text-ink">{selectedAppeal.bank.bank}</strong></p>}
+                    {selectedAppeal.bank.name && <p className="text-muted">Account name: <strong className="text-ink">{selectedAppeal.bank.name}</strong></p>}
+                    {selectedAppeal.bank.number && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="font-mono text-lg font-bold text-pine-950 tracking-wide">{selectedAppeal.bank.number}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(selectedAppeal.bank.number)
+                            toast(`Account number copied for ${selectedAppeal.orgName}`)
+                          }}
+                        >
+                          <Copy size={13} />Copy account
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <Alert tone="info">No receiving bank account listed yet. Use the official contact details below to reach this organisation.</Alert>
+              )}
+
+              {(selectedAppeal.phone || selectedAppeal.email || mapsHref) && (
+                <div className="rounded-xl border border-sand-200 bg-white p-3.5 space-y-2 text-sm">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">Official contacts</p>
+                  {selectedAppeal.phone && (
+                    <a href={`tel:${selectedAppeal.phone}`} className="flex items-center gap-2 text-pine-800 hover:underline">
+                      <Phone size={14} />{selectedAppeal.phone}
+                    </a>
+                  )}
+                  {selectedAppeal.email && (
+                    <a href={`mailto:${selectedAppeal.email}`} className="flex items-center gap-2 text-pine-800 hover:underline">
+                      <Mail size={14} />{selectedAppeal.email}
+                    </a>
+                  )}
+                  {mapsHref && (
+                    <a href={mapsHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-pine-700 font-semibold hover:underline pt-1">
+                      <ExternalLink size={14} />Open location in Google Maps
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })()}
+      </Modal>
       <CtaBand />
     </>
   )
