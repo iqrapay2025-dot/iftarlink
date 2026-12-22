@@ -799,13 +799,28 @@ describe('IftarLink Pre-Launch API & Security Test Suite', () => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run('prog_flyer_qa', orgId, 'Ramadan Share Appeal', '2027', '2027-02-08', '2027-03-09', 'active', '')
 
-    const rawRes = await fetch(`${BASE_URL}/share/o/${orgId}`)
-    assert.equal(rawRes.status, 200)
-    assert.ok((rawRes.headers.get('content-type') || '').includes('text/html'))
-    const html = await rawRes.text()
-    assert.ok(html.includes(`property="og:image" content="${flyerUrl}"`))
-    assert.ok(html.includes('name="twitter:card" content="summary_large_image"'))
-    assert.ok(html.includes(`/explore?org=${orgId}`))
+    const botRes = await fetch(`${BASE_URL}/share/o/${orgId}`, {
+      headers: { 'User-Agent': 'WhatsApp/2.23.20.0' },
+    })
+    assert.equal(botRes.status, 200)
+    assert.ok((botRes.headers.get('content-type') || '').includes('text/html'))
+    const botHtml = await botRes.text()
+    assert.ok(botHtml.includes(`property="og:image" content="${flyerUrl}"`))
+    assert.ok(botHtml.includes('property="og:image:type" content="image/jpeg"'))
+    assert.ok(botHtml.includes('property="og:image:width" content="1200"'))
+    assert.ok(botHtml.includes('property="og:image:height" content="630"'))
+    assert.ok(botHtml.includes('name="twitter:card" content="summary_large_image"'))
+    assert.ok(!botHtml.includes('http-equiv="refresh"'), 'crawler HTML must not include meta refresh')
+    assert.ok(!botHtml.includes('window.location.replace'), 'crawler HTML must not include redirect script')
+
+    const browserRes = await fetch(`${BASE_URL}/share/o/${orgId}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+    })
+    assert.equal(browserRes.status, 200)
+    const browserHtml = await browserRes.text()
+    assert.ok(!browserHtml.includes('http-equiv="refresh"'), 'browser HTML must not include meta refresh')
+    assert.ok(browserHtml.includes('window.location.replace'))
+    assert.ok(browserHtml.includes(`/explore?org=${orgId}`))
 
     db.prepare('DELETE FROM organisations WHERE id = ?').run(orgId)
   })

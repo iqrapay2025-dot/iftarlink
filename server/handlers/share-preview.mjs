@@ -15,7 +15,26 @@ function sendHtml(res, statusCode, html) {
   res.statusCode = statusCode
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   res.setHeader('Cache-Control', 'public, max-age=300')
+  res.setHeader('Vary', 'User-Agent')
   res.end(html)
+}
+
+function isLinkPreviewBot(req) {
+  const ua = String(req?.headers?.['user-agent'] || '')
+  return /whatsapp|facebookexternalhit|facebot|twitterbot|telegrambot|slackbot|discordbot|linkedinbot|applebot|imessage|googlebot|bingbot|embedly|pinterest|vkshare|preview|crawler|spider|bot/i.test(ua)
+}
+
+function inferImageMime(url, fallback = 'image/jpeg') {
+  try {
+    const pathname = new URL(String(url || '').trim()).pathname.toLowerCase()
+    if (pathname.endsWith('.png')) return 'image/png'
+    if (pathname.endsWith('.webp')) return 'image/webp'
+    if (pathname.endsWith('.gif')) return 'image/gif'
+    if (pathname.endsWith('.jpg') || pathname.endsWith('.jpeg')) return 'image/jpeg'
+  } catch {
+    // fall back below
+  }
+  return fallback
 }
 
 function sendRedirect(res, location) {
@@ -232,8 +251,10 @@ export default async function handler(req, res) {
     const fallbackUrl = `${origin}/explore`
     const fallbackImg = `${origin}/images/explore-community.jpg`
 
+    const isBot = isLinkPreviewBot(req)
     const data = id ? await resolveShareData(kind, id) : null
     if (!data) {
+      const fallbackImgType = inferImageMime(fallbackImg)
       return sendHtml(
         res,
         200,
@@ -242,20 +263,24 @@ export default async function handler(req, res) {
 <head>
   <meta charset="utf-8" />
   <title>IftarLink — Support Verified Ramadan Iftars</title>
+  <link rel="canonical" href="${escHtml(fallbackUrl)}" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="IftarLink" />
   <meta property="og:title" content="Support Verified Ramadan Iftars | IftarLink" />
   <meta property="og:description" content="Discover verified mosques and Muslim organisations seeking support, with direct bank transfers and zero platform fees." />
   <meta property="og:image" content="${escHtml(fallbackImg)}" />
+  <meta property="og:image:type" content="${escHtml(fallbackImgType)}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
   <meta property="og:url" content="${escHtml(fallbackUrl)}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Support Verified Ramadan Iftars | IftarLink" />
   <meta name="twitter:description" content="Discover verified mosques and Muslim organisations seeking support, with direct bank transfers and zero platform fees." />
   <meta name="twitter:image" content="${escHtml(fallbackImg)}" />
-  <meta http-equiv="refresh" content="0;url=${escHtml(fallbackUrl)}" />
+  <meta name="twitter:image:alt" content="IftarLink verified Ramadan iftars" />
 </head>
 <body>
-  <script>window.location.replace(${JSON.stringify(fallbackUrl)});</script>
+  ${isBot ? '' : `<script>window.location.replace(${JSON.stringify(fallbackUrl)});</script>`}
   <p>Redirecting to <a href="${escHtml(fallbackUrl)}">IftarLink Explore</a>...</p>
 </body>
 </html>`,
@@ -275,11 +300,14 @@ export default async function handler(req, res) {
     descParts.push('Support directly on IftarLink (₦0 fees).')
     const description = descParts.join(' · ')
 
+    const parsedDataUri = !isSafeHttpsOrHttp(data.flyerUrl) ? parseDataImageUri(data.flyerUrl) : null
     const ogImage = isSafeHttpsOrHttp(data.flyerUrl)
       ? data.flyerUrl
-      : parseDataImageUri(data.flyerUrl)
+      : parsedDataUri
         ? `${origin}/api/public/flyer/${data.kind}/${encodeURIComponent(data.id)}`
         : fallbackImg
+    const ogImageType = parsedDataUri ? parsedDataUri.mime : inferImageMime(ogImage)
+    const imageAlt = `${data.orgName} official flyer`
     const shareUrl = `${origin}/share/${data.kind}/${encodeURIComponent(data.id)}`
     const targetUrl = `${origin}${data.redirectPath}`
 
@@ -292,6 +320,7 @@ export default async function handler(req, res) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escHtml(data.title)} | IftarLink</title>
+  <link rel="canonical" href="${escHtml(shareUrl)}" />
   <meta name="description" content="${escHtml(description)}" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="IftarLink" />
@@ -299,13 +328,16 @@ export default async function handler(req, res) {
   <meta property="og:description" content="${escHtml(description)}" />
   <meta property="og:image" content="${escHtml(ogImage)}" />
   <meta property="og:image:secure_url" content="${escHtml(ogImage)}" />
-  <meta property="og:image:alt" content="${escHtml(`${data.orgName} official flyer`)}" />
+  <meta property="og:image:type" content="${escHtml(ogImageType)}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="${escHtml(imageAlt)}" />
   <meta property="og:url" content="${escHtml(shareUrl)}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escHtml(data.title)}" />
   <meta name="twitter:description" content="${escHtml(description)}" />
   <meta name="twitter:image" content="${escHtml(ogImage)}" />
-  <meta http-equiv="refresh" content="0;url=${escHtml(targetUrl)}" />
+  <meta name="twitter:image:alt" content="${escHtml(imageAlt)}" />
 </head>
 <body style="margin:0;padding:24px;background:#e9eed8;font-family:system-ui,-apple-system,sans-serif;color:#0d1f19;text-align:center;">
   <div style="max-width:520px;margin:40px auto;background:#ffffff;border:1px solid #d8dfc2;border-radius:16px;padding:24px;">
@@ -314,7 +346,7 @@ export default async function handler(req, res) {
     <p style="font-size:14px;color:#4b5a52;margin:0 0 18px;">${escHtml(description)}</p>
     <a href="${escHtml(targetUrl)}" style="display:inline-block;padding:10px 22px;background:#0b2b23;color:#d3f564;border-radius:999px;font-weight:700;text-decoration:none;">View &amp; support on IftarLink →</a>
   </div>
-  <script>window.location.replace(${JSON.stringify(targetUrl)});</script>
+  ${isBot ? '' : `<script>window.location.replace(${JSON.stringify(targetUrl)});</script>`}
 </body>
 </html>`,
     )
